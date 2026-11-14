@@ -4,10 +4,13 @@ import { access, lstat, mkdir, open, readFile, rename, rm } from 'node:fs/promis
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { applyTransaction, JOURNAL_PATH, restoreTransaction, transactionState } from './bootstrap-transaction.mjs';
+import { sourceGit } from './bootstrap-native-sources.mjs';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const manifestPath = path.join(repositoryRoot, 'manifests/workflow-bundle.json');
 const LOCK_RELATIVE_PATH = '.agentic-delivery/distribution.lock.json';
+const IGNORE_RELATIVE_PATH = '.gitignore';
+const JOURNAL_IGNORE = Buffer.from(`# Agentic Delivery private recovery journal\n/${JOURNAL_PATH}\n`);
 const LOCK_SCHEMA_ID = 'https://github.com/agentic-delivery-lab/agentic-delivery-distribution/blob/main/manifests/consumer-distribution-lock.v1.schema.json';
 
 function digest(content) {
@@ -67,16 +70,37 @@ async function regularFile(filePath, label) {
   return readFile(filePath);
 }
 
-async function existingTarget(targetPath) {
+function journalIgnoreContent(existing) {
+  const input = existing ?? Buffer.alloc(0);
+  if (input.length >= JOURNAL_IGNORE.length && input.subarray(-JOURNAL_IGNORE.length).equals(JOURNAL_IGNORE)) return input;
+  const separator = input.length && input[input.length - 1] !== 0x0a ? Buffer.from('\n') : Buffer.alloc(0);
+  return Buffer.concat([input, separator, JOURNAL_IGNORE]);
+}
+
+async function existingTarget(targetPath, maxBytes = Infinity) {
   try {
     const stats = await lstat(targetPath);
     if (stats.isSymbolicLink()) throw new Error(`Refusing to follow symbolic-link target ${targetPath}.`);
     if (!stats.isFile()) throw new Error(`Bootstrap target ${targetPath} is not a regular file.`);
+    if (stats.size > maxBytes) throw new Error('Consumer workfile exceeds the supported size bound.');
     return { exists: true, content: await readFile(targetPath), fileMode: stats.mode & 0o7777 };
   } catch (error) {
     if (error.code === 'ENOENT') return { exists: false, content: null, fileMode: null };
     throw error;
   }
+}
+
+async function rejectTrackedJournal(root) {
+  let metadata;
+  try { metadata = await lstat(path.join(root, '.git')); }
+  catch (error) { if (error.code === 'ENOENT') return; throw error; }
+  if (metadata.isSymbolicLink() || (!metadata.isDirectory() && !metadata.isFile())) {
+    throw new Error('Consumer Git metadata is not a supported repository boundary.');
+  }
+  let tracked;
+  try { tracked = await sourceGit(root, 'ls-files', '--cached', '-z', '--', `:(literal)${JOURNAL_PATH}`); }
+  catch { throw new Error('Consumer Git index cannot be inspected; preserve the recovery journal.'); }
+  if (tracked.length) throw new Error('Consumer recovery journal is tracked; remove it from the index only after review.');
 }
 
 function priorOwnershipLock(content) {
@@ -188,7 +212,7 @@ export async function validateBootstrapManifest(root = repositoryRoot) {
   // Reject malformed structures before path iteration and before reading any
   // source bytes or consumer files. Force replacement cannot bypass this gate.
   if (errors.length) throw new Error(`distribution manifest check failed:\n${errors.join('\n')}`);
-  const targets = [LOCK_RELATIVE_PATH, JOURNAL_PATH];
+  const targets = [LOCK_RELATIVE_PATH, JOURNAL_PATH, IGNORE_RELATIVE_PATH];
   for (const file of manifest.files ?? []) {
     safeRelativePath(file.source, 'source path');
     // ASCII paths and case-folded comparisons conservatively reject aliases
@@ -229,6 +253,7 @@ export async function validateBootstrapManifest(root = repositoryRoot) {
 export async function bootstrapPlan({ distributionRoot = repositoryRoot, targetRoot = process.cwd(), update = false } = {}) {
   if (typeof update !== 'boolean') throw new Error('Managed update must be explicitly true or false.');
   const manifest = await validateBootstrapManifest(distributionRoot);
+  await rejectTrackedJournal(path.resolve(targetRoot));
   const lockPath = await resolveFilePath(targetRoot, LOCK_RELATIVE_PATH, 'consumer lock');
   const priorFile = await existingTarget(lockPath);
   if (update && !priorFile.exists) throw new Error('Managed update requires a prior consumer ownership lock.');
@@ -240,6 +265,7 @@ export async function bootstrapPlan({ distributionRoot = repositoryRoot, targetR
   }
   const owned = new Map();
   for (const file of prior?.files ?? []) {
+    if (file.target.toLowerCase() === IGNORE_RELATIVE_PATH) throw new Error('A previously managed .gitignore requires explicit migration before update.');
     const targetPath = await resolveFilePath(targetRoot, file.target, 'prior owned target');
     const current = await existingTarget(targetPath);
     if (!current.exists || digest(current.content) !== file.sourceSha256) throw new Error(`Managed update found a missing or locally changed prior-owned path: ${file.target}`);
@@ -270,7 +296,15 @@ export async function bootstrapPlan({ distributionRoot = repositoryRoot, targetR
   for (const { file, current } of owned.values()) {
     if (!desired.has(file.target.toLowerCase())) entries.push({ ...file, targetSha256: digest(current.content), targetFileMode: current.fileMode, action: 'remove' });
   }
-  return { manifest, targetRoot: path.resolve(targetRoot), entries, priorLockSha256: priorFile.exists ? digest(priorFile.content) : null };
+  const ignorePath = await resolveFilePath(targetRoot, IGNORE_RELATIVE_PATH, 'consumer ignore file');
+  const ignore = await existingTarget(ignorePath, 1024 * 1024);
+  const desiredIgnore = journalIgnoreContent(ignore.content);
+  const workfileChanges = [{ target: IGNORE_RELATIVE_PATH,
+    action: !ignore.exists ? 'create' : desiredIgnore.equals(ignore.content) ? 'unchanged' : 'append',
+    targetSha256: ignore.exists ? digest(ignore.content) : null, targetFileMode: ignore.fileMode,
+    desiredSha256: digest(desiredIgnore), addition: desiredIgnore.subarray(ignore.content?.length ?? 0).toString('utf8') }];
+  return { manifest, targetRoot: path.resolve(targetRoot), entries, workfileChanges,
+    priorLockSha256: priorFile.exists ? digest(priorFile.content) : null };
 }
 
 function lockFor({ manifest, entries }) {
@@ -323,6 +357,16 @@ export async function applyBootstrap({ distributionRoot = repositoryRoot, target
     files.push({ path: entry.target, content, expectedSha256: entry.targetSha256, expectedMode: entry.targetFileMode,
       mode: update && entry.targetFileMode !== null ? entry.targetFileMode : 0o644 });
   }
+  const ignorePlan = plan.workfileChanges[0];
+  const ignorePath = await resolveFilePath(plan.targetRoot, IGNORE_RELATIVE_PATH, 'consumer ignore file');
+  const ignore = await existingTarget(ignorePath, 1024 * 1024);
+  const ignoreContent = journalIgnoreContent(ignore.content);
+  if ((ignore.exists ? digest(ignore.content) : null) !== ignorePlan.targetSha256
+    || ignore.fileMode !== ignorePlan.targetFileMode || digest(ignoreContent) !== ignorePlan.desiredSha256) {
+    throw new Error('Consumer ignore file changed after planning.');
+  }
+  files.push({ path: IGNORE_RELATIVE_PATH, content: ignoreContent, expectedSha256: ignorePlan.targetSha256,
+    expectedMode: ignorePlan.targetFileMode, mode: ignore.fileMode ?? 0o644 });
   files.push({ path: LOCK_RELATIVE_PATH, content: lockContent, expectedSha256: existingLock.exists ? digest(existingLock.content) : null,
     expectedMode: existingLock.fileMode, mode: update && existingLock.exists ? existingLock.fileMode : 0o644 });
   const transaction = await applyTransaction(plan.targetRoot, files, transactionIo);

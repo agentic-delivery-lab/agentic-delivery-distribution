@@ -103,8 +103,9 @@ mock REST responses for synthetic Distribution commits while running actual Git,
 the pinned public validator and producer digest tools. They do not prove native
 hosting or adoption; separate live native-binding observations are retained.
 
-The projection stage reads only paths declared in `manifests/workflow-bundle.json`.
-It preflights every target before writing, refuses symbolic links in source,
+The projection stage reads the source paths declared in `manifests/workflow-bundle.json`
+and preflights the consumer `.gitignore` workfile. It preflights every target
+before writing, refuses symbolic links in source,
 consumer and provenance paths (including their parent directories), and
 writes `.agentic-delivery/distribution.lock.json` with the bundle pins and
 source SHA-256 values. A conflict is never silently overwritten. Before file planning,
@@ -144,9 +145,17 @@ tree on ext2/3/4, Btrfs, XFS, tmpfs or overlayfs, with other writers and consume
 stopped. Other filesystem types are rejected before writes. Path checks do not isolate
 hostile concurrent directory renames. Before managed files change, bootstrap
 flushes a private `.agentic-delivery-bootstrap-transaction.json` containing
-the prior bytes, modes, presence and provenance lock. Ordinary write failures
-attempt automatic restoration; a killed process leaves the journal and blocks
-another apply until explicit recovery. Recovery and rollback preflight every
+the prior bytes, modes, presence and provenance lock. The plan also shows a
+consumer `.gitignore` change: bootstrap appends an exact root-anchored rule for
+the private journal, preserving existing bytes and mode. The same transaction
+restores the prior ignore file on rollback; intervening edits cause a hold.
+Git ignore rules do not protect a journal that is already tracked. At a consumer
+Git checkout root, planning and apply hold if the index contains that journal;
+resolve the tracked state before applying. Recovery and rollback do not depend on
+Git. Review and commit the intended consumer workfile changes
+before invoking the branch starter, which requires a clean `main`.
+Ordinary write failures attempt automatic restoration; a killed process leaves
+the journal and blocks another apply until explicit recovery. Recovery and rollback preflight every
 recorded file and refuse intervening local edits, including permission changes.
 An unchanged repeat apply retains the previous rollback baseline. A successful
 changed apply retains rollback data for that operation; recovery does not undo

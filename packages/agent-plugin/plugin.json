@@ -2,25 +2,28 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "agentic-delivery",
   "version": "0.1.0-draft.7",
-  "description": "Manual read-only delivery review and validation evidence templates.",
+  "description": "Manual delivery automations and pinned skill resources.",
   "extensions": {
     "io.github.agentic-delivery-lab": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "id": "agentic-delivery",
       "status": "draft",
       "generatedFrom": {
         "primitiveRepository": "agentic-delivery-lab/agentic-delivery-agent-customizations",
-        "primitiveRelease": "urn:agentic-delivery:primitive-release:0.1.0-draft.15",
-        "primitiveSourceCommit": "69beab027d8b28fc082fa6054f4def5ba0146e3c",
-        "primitiveContentSha256": "4b6c07deb6f7be8f495244e3c50a528054528db1fdec5a5a14ea4cfdda5bb34e",
-        "architectureCommit": "59df514a3a6dc8a75b79b3fc75fe61aae4e6fdf3",
-        "architectureContentSha256": "02f150dfd46b8c304f61196ff65d7f8a05adc0cc151402573b10803491ac4550",
-        "controlPlaneCommit": "98495275481aff381180771da6eba9da95bc7816",
-        "automationSourceCommit": "98495275481aff381180771da6eba9da95bc7816"
+        "primitiveRelease": "urn:agentic-delivery:primitive-release:0.2.0",
+        "primitiveSourceCommit": "4ead1fea75312cf96ee0e6bf4eb70df0530ad059",
+        "primitiveContentSha256": "f0756d16a2fdac674e61abd75f13a9a6a7fb28caaba79774483ad4969dfed28f",
+        "architectureCommit": "039196a4c7c097097b5b92fe2e3203dd178c2266",
+        "architectureContentSha256": "afac7167f6f9d9a9d21d6a9083dbc22b7c86e7979a02546731ef7de2572dcb18",
+        "controlPlaneCommit": "f3b3bf1ab60f62ebafa44c38c7ce56e908900227",
+        "automationSourceCommit": "f3b3bf1ab60f62ebafa44c38c7ce56e908900227",
+        "primitiveImplementationCommit": "82d2584357e86bb37fa7d5e1b89bb6759a2998f0"
       },
       "projections": {
-        "automations": "automations/"
-      }
+        "automations": "automations/",
+        "skills": "skills/"
+      },
+      "resourceInventory": "resources.lock.json"
     }
   }
 }

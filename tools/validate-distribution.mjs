@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { lstat, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { VALIDATION_SOURCE_COMMIT } from '../bootstrap/src/bootstrap-admission.mjs';
+import { VALIDATION_SOURCE_COMMIT, validateDistributionCandidateSources } from '../bootstrap/src/bootstrap-admission.mjs';
 import { workflowProjectionErrors } from '../bootstrap/src/bootstrap-workflow-contract.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -27,11 +27,20 @@ export function validatePluginPackage(manifest) {
     || typeof manifest.version !== 'string' || !manifest.version.trim()
     || typeof manifest.description !== 'string' || !manifest.description.trim()
     || !exactKeys(manifest.extensions, [namespace])
-    || !exactKeys(projection, ['schemaVersion', 'id', 'status', 'generatedFrom', 'projections'])
-    || projection.schemaVersion !== 1 || projection.id !== manifest.name || !['draft', 'released'].includes(projection.status)
+    || projection?.id !== manifest.name || !['draft', 'released'].includes(projection.status)
     || !record(projection.generatedFrom)
-    || !exactKeys(projection.projections, ['automations'])
-    || projection.projections.automations !== 'automations/') {
+    || !(projection.schemaVersion === 1
+      ? exactKeys(projection, ['schemaVersion', 'id', 'status', 'generatedFrom', 'projections'])
+        && exactKeys(projection.projections, ['automations'])
+        && projection.projections.automations === 'automations/'
+      : projection.schemaVersion === 2
+        && exactKeys(projection, ['schemaVersion', 'id', 'status', 'generatedFrom', 'projections', 'resourceInventory'])
+        && projection.resourceInventory === 'resources.lock.json'
+        && exactKeys(projection.projections, ['automations', 'skills'])
+        && projection.projections.automations === 'automations/' && projection.projections.skills === 'skills/'
+        && exactKeys(projection.generatedFrom, ['primitiveRepository', 'primitiveRelease', 'primitiveSourceCommit',
+          'primitiveImplementationCommit', 'primitiveContentSha256', 'architectureCommit', 'architectureContentSha256',
+          'controlPlaneCommit', 'automationSourceCommit']))) {
     throw new Error('unsupported Agent Plugin package: expected the standard 1.0 manual-automation projection with draft or released status');
   }
   return projection;
@@ -49,7 +58,7 @@ export function validateCapabilitySourceIdentity(lock) {
   return ['capabilities lock schemaVersion must be supported (1 or 2)'];
 }
 
-export async function validateDistribution(repositoryRoot = root) {
+export async function validateDistribution(repositoryRoot = root, { sourceRoots } = {}) {
   const errors = [];
   const bundle = JSON.parse(await readFile(path.join(repositoryRoot, 'manifests/workflow-bundle.json'), 'utf8'));
   if (bundle.schemaVersion !== 1 || !['draft', 'released'].includes(bundle.status)) errors.push('workflow bundle must be schemaVersion 1 with draft or released status');
@@ -128,6 +137,17 @@ export async function validateDistribution(repositoryRoot = root) {
   const architectureWorkflow = await readFile(path.join(repositoryRoot, 'bootstrap/templates/consumer/.github/workflows/agentic-delivery-architecture-review.yml'), 'utf8');
   errors.push(...workflowProjectionErrors(bundle, consumerWorkflow, architectureWorkflow));
   const plugin = validatePluginPackage(JSON.parse(await readFile(path.join(repositoryRoot, 'packages/agent-plugin/plugin.json'), 'utf8')));
+  if (plugin.schemaVersion === 1) {
+    // A v1 package cannot carry auto-discovered skills or the v2 inventory.
+    for (const entry of ['skills', 'resources.lock.json']) {
+      try {
+        await lstat(path.join(repositoryRoot, 'packages/agent-plugin', entry));
+        errors.push('Agent Plugin v1 package contains undeclared skill resources');
+      } catch (error) {
+        if (error.code !== 'ENOENT') errors.push('Agent Plugin v1 package resource inventory cannot be inspected');
+      }
+    }
+  }
   if (plugin.status !== bundle.status) errors.push('Agent Plugin status must match the bundle publication state');
   if (!/^[0-9a-f]{40}$/.test(plugin.generatedFrom?.primitiveSourceCommit ?? '')) errors.push('Agent Plugin must pin the Primitive source commit');
   if (!/^[0-9a-f]{40}$/.test(plugin.generatedFrom?.architectureCommit ?? '')) errors.push('Agent Plugin must pin the Architecture commit');
@@ -180,12 +200,23 @@ export async function validateDistribution(repositoryRoot = root) {
   if (plugin.generatedFrom?.automationSourceCommit !== automationLock.sourceCommit) errors.push('Agent Plugin and automation projection lock must pin the same source commit');
   if (plugin.projections?.automations !== 'automations/') errors.push('Agent Plugin automation projection path is invalid');
   if (errors.length > 0) throw new Error(`distribution validation failed:\n${errors.join('\n')}`);
+  if (plugin.schemaVersion === 2) {
+    const result = await validateDistributionCandidateSources({ distributionRoot: repositoryRoot, sourceRoots });
+    if (result.status !== 'passed' || result.validationScope !== 'candidate-public-distribution') {
+      throw new Error('distribution validation failed: unsupported candidate source graph result');
+    }
+  }
   return { files: bundle.files.length, sources: sources.sources.length, automationTemplates: automationIds.size };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const result = await validateDistribution(process.argv[2] ?? root);
+    const result = await validateDistribution(process.argv[2] ?? root, { sourceRoots: {
+      controlPlaneRoot: process.env.AGENTIC_DELIVERY_CONTROL_PLANE_ROOT,
+      validationToolRoot: process.env.AGENTIC_DELIVERY_VALIDATION_TOOL_ROOT,
+      architectureRoot: process.env.AGENTIC_DELIVERY_ARCHITECTURE_ROOT,
+      primitivesRoot: process.env.AGENTIC_DELIVERY_CUSTOMIZATIONS_ROOT,
+    } });
     process.stdout.write(`distribution validation passed: ${result.files} bundle files, ${result.sources} sources.\n`);
   } catch (error) {
     process.stderr.write(`${error.message}\n`);

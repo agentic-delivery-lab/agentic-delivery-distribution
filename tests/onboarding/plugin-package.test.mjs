@@ -39,3 +39,34 @@ for (const [label, change] of [
     assert.throws(() => validatePluginPackage(input), /unsupported Agent Plugin package/);
   });
 }
+
+// Contract selected by the accepted Control Plane v2 projection reader.
+test('publisher accepts the closed skill resource projection contract', () => {
+  const input = manifest();
+  const projection = input.extensions[namespace];
+  projection.schemaVersion = 2;
+  projection.resourceInventory = 'resources.lock.json';
+  projection.projections.skills = 'skills/';
+  projection.generatedFrom = Object.fromEntries([
+    'primitiveRepository', 'primitiveRelease', 'primitiveSourceCommit',
+    'primitiveImplementationCommit', 'primitiveContentSha256', 'architectureCommit',
+    'architectureContentSha256', 'controlPlaneCommit', 'automationSourceCommit',
+  ].map((key) => [key, 'synthetic']));
+  assert.deepEqual(validatePluginPackage(input), projection);
+});
+
+for (const [label, change] of [
+  ['unknown resource inventory', (p) => { p.resourceInventory = '../resources.lock.json'; }],
+  ['unsafe skill directory', (p) => { p.projections.skills = '../skills/'; }],
+  ['extra projection', (p) => { p.projections.commands = 'commands/'; }],
+  ['missing implementation source', (p) => { delete p.generatedFrom.primitiveImplementationCommit; }],
+]) {
+  test(`v2 publisher rejects ${label}`, () => {
+    const input = manifest(); const p = input.extensions[namespace];
+    p.schemaVersion = 2; p.resourceInventory = 'resources.lock.json'; p.projections.skills = 'skills/';
+    p.generatedFrom = Object.fromEntries(['primitiveRepository', 'primitiveRelease', 'primitiveSourceCommit',
+      'primitiveImplementationCommit', 'primitiveContentSha256', 'architectureCommit', 'architectureContentSha256',
+      'controlPlaneCommit', 'automationSourceCommit'].map((key) => [key, 'synthetic']));
+    change(p); assert.throws(() => validatePluginPackage(input), /unsupported Agent Plugin package/);
+  });
+}

@@ -39,6 +39,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         distributionRoot,
         sourceRoots: {
           controlPlaneRoot: process.env.AGENTIC_DELIVERY_CONTROL_PLANE_ROOT,
+          validationToolRoot: process.env.AGENTIC_DELIVERY_VALIDATION_TOOL_ROOT,
           architectureRoot: process.env.AGENTIC_DELIVERY_ARCHITECTURE_ROOT,
           primitivesRoot: process.env.AGENTIC_DELIVERY_CUSTOMIZATIONS_ROOT,
         },

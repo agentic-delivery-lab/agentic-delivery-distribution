@@ -4,12 +4,22 @@ import { execFile, spawn } from 'node:child_process';
 import { appendFile, chmod, cp, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { test } from 'node:test';
+import { after, before, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import * as bootstrap from '../../bootstrap/src/bootstrap-projection.mjs';
+import { markSyntheticSourcesVerified } from '../fixtures/synthetic-source-lock.mjs';
 
-const distributionRoot = path.resolve(import.meta.dirname, '../..');
+const repositoryRoot = path.resolve(import.meta.dirname, '../..');
+let distributionRoot;
+before(async () => {
+  distributionRoot = await mkdtemp(path.join(os.tmpdir(), 'distribution-recovery-source-'));
+  await mkdir(path.join(distributionRoot, 'bootstrap'));
+  await cp(path.join(repositoryRoot, 'bootstrap/templates'), path.join(distributionRoot, 'bootstrap/templates'), { recursive: true });
+  await cp(path.join(repositoryRoot, 'manifests'), path.join(distributionRoot, 'manifests'), { recursive: true });
+  await markSyntheticSourcesVerified(distributionRoot);
+});
+after(async () => { if (distributionRoot) await rm(distributionRoot, { recursive: true, force: true }); });
 const lockRelative = '.agentic-delivery/distribution.lock.json';
 const journalRelative = '.agentic-delivery-bootstrap-transaction.json';
 const originalAgents = Buffer.from([35, 32, 79, 119, 110, 101, 114, 10, 0, 255, 10]);
@@ -85,9 +95,9 @@ function requiredApi(name) {
 test('unsupported filesystem type rejects bootstrap before changing consumer state', async (t) => {
   const state = await fixture(t);
   const before = await snapshot(state.targetRoot);
-  const moduleUrl = pathToFileURL(path.join(distributionRoot, 'bootstrap/src/bootstrap-projection.mjs')).href;
+  const moduleUrl = pathToFileURL(path.join(repositoryRoot, 'bootstrap/src/bootstrap-projection.mjs')).href;
   await assert.rejects(promisify(execFile)(process.execPath, [
-    '--import', path.join(distributionRoot, 'tests/fixtures/bootstrap-unsupported-filesystem.mjs'), '--input-type=module', '-e',
+    '--import', path.join(repositoryRoot, 'tests/fixtures/bootstrap-unsupported-filesystem.mjs'), '--input-type=module', '-e',
     `const b = await import(${JSON.stringify(moduleUrl)}); await b.applyBootstrap(${JSON.stringify({ distributionRoot, targetRoot: state.targetRoot, force: true })});`,
   ], { env: { ...process.env, BOOTSTRAP_TEST_FS_TARGET: state.targetRoot } }), /unsupported.*filesystem|filesystem.*profile/i);
   assert.deepEqual(await snapshot(state.targetRoot), before);
@@ -236,9 +246,9 @@ test(`SIGKILL during ${operation} at ${pause} preserves recoverable or completed
   const state = await fixture(t, { priorLock: true });
   const priorState = await snapshot(state.targetRoot);
   if (operation === 'rollbackBootstrap') await bootstrap.applyBootstrap({ distributionRoot, targetRoot: state.targetRoot, force: true });
-  const moduleUrl = pathToFileURL(path.join(distributionRoot, 'bootstrap/src/bootstrap-projection.mjs')).href;
+  const moduleUrl = pathToFileURL(path.join(repositoryRoot, 'bootstrap/src/bootstrap-projection.mjs')).href;
   const fixtureName = ['temp-flush', 'partial-write'].includes(pause) ? 'temp-flush' : pause === 'rename' ? 'rename' : 'removal';
-  const preload = path.join(distributionRoot, pause === 'journal-append' ? 'tests/fixtures/bootstrap-pause-during-journal-append.mjs' : `tests/fixtures/bootstrap-pause-after-${fixtureName}.mjs`);
+  const preload = path.join(repositoryRoot, pause === 'journal-append' ? 'tests/fixtures/bootstrap-pause-during-journal-append.mjs' : `tests/fixtures/bootstrap-pause-after-${fixtureName}.mjs`);
   const args = operation === 'applyBootstrap' ? { distributionRoot, targetRoot: state.targetRoot, force: true } : { targetRoot: state.targetRoot };
   const child = spawn(process.execPath, ['--import', preload, '--input-type=module', '-e',
     `const bootstrap = await import(${JSON.stringify(moduleUrl)}); await bootstrap[${JSON.stringify(operation)}](${JSON.stringify(args)});`], {

@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { applyBootstrap, bootstrapPlan } from '../../bootstrap/src/bootstrap-projection.mjs';
+import { copySyntheticBundle, markSyntheticSourcesVerified } from '../fixtures/synthetic-source-lock.mjs';
 
 const distributionRoot = path.resolve(import.meta.dirname, '../..');
 
@@ -13,23 +14,25 @@ async function fixture(t) {
   t.after(() => rm(owned, { recursive: true, force: true }));
   const consumer = path.join(owned, 'consumer');
   const outside = path.join(owned, 'outside');
+  const bundle = path.join(owned, 'bundle');
   await mkdir(consumer);
   await mkdir(outside);
-  return { owned, consumer, outside };
+  await copySyntheticBundle(distributionRoot, bundle);
+  return { owned, consumer, outside, bundle };
 }
 
 test('rejects a symbolic-link parent before any consumer file is installed', async (t) => {
-  const { consumer, outside } = await fixture(t);
+  const { consumer, outside, bundle } = await fixture(t);
   await symlink(outside, path.join(consumer, '.github'), 'dir');
-  await assert.rejects(applyBootstrap({ targetRoot: consumer }), /symbolic-link|directory boundary/i);
+  await assert.rejects(applyBootstrap({ distributionRoot: bundle, targetRoot: consumer }), /symbolic-link|directory boundary/i);
   await assert.rejects(lstat(path.join(consumer, 'AGENTS.md')), { code: 'ENOENT' });
   await assert.rejects(lstat(path.join(outside, 'workflows')), { code: 'ENOENT' });
 });
 
 test('rejects a symbolic-link provenance directory before consumer writes', async (t) => {
-  const { consumer, outside } = await fixture(t);
+  const { consumer, outside, bundle } = await fixture(t);
   await symlink(outside, path.join(consumer, '.agentic-delivery'), 'dir');
-  await assert.rejects(applyBootstrap({ targetRoot: consumer }), /symbolic-link|directory boundary/i);
+  await assert.rejects(applyBootstrap({ distributionRoot: bundle, targetRoot: consumer }), /symbolic-link|directory boundary/i);
   await assert.rejects(lstat(path.join(consumer, 'AGENTS.md')), { code: 'ENOENT' });
   await assert.rejects(lstat(path.join(outside, 'distribution.lock.json')), { code: 'ENOENT' });
 });
@@ -39,6 +42,7 @@ test('rejects a symbolic-link source ancestor without reading redirected content
   const source = path.join(owned, 'source');
   await mkdir(source);
   await cp(path.join(distributionRoot, 'manifests'), path.join(source, 'manifests'), { recursive: true });
+  await markSyntheticSourcesVerified(source);
   await mkdir(path.join(source, 'bootstrap'));
   await cp(path.join(distributionRoot, 'bootstrap/templates'), outside, { recursive: true });
   await symlink(outside, path.join(source, 'bootstrap/templates'), 'dir');

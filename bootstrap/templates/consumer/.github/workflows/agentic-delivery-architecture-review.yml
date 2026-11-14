@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   architecture:
-    uses: agentic-delivery-lab/agentic-delivery/.github/workflows/agentic-delivery-architecture-review.yml@4d7448c0d628bd591d16c57082204391f1faeffd
+    uses: agentic-delivery-lab/agentic-delivery/.github/workflows/agentic-delivery-architecture-review.yml@68ba4c69ced4a659f0e6af54052200642d376456
     with:
-      architecture_commit: 59df514a3a6dc8a75b79b3fc75fe61aae4e6fdf3
+      architecture_commit: 039196a4c7c097097b5b92fe2e3203dd178c2266
       affected_identifiers: '["urn:agentic-delivery:architecture:authority"]'

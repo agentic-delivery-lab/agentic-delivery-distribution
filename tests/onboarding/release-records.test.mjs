@@ -15,11 +15,21 @@ async function fixture(t,status='released') {
   // Data only. No source checkout, .git, implementation or dependencies copied.
   for(const relative of ['manifests','.devcontainer','bootstrap/templates','packages/agent-plugin']) {
     await mkdir(path.dirname(path.join(directory,relative)),{recursive:true});
-    await cp(path.join(root,relative),path.join(directory,relative),{recursive:true});
+    await cp(path.join(root,relative),path.join(directory,relative),{recursive:true,filter:(file)=>{
+      const local=path.relative(path.join(root,'packages/agent-plugin'),file).split(path.sep)[0];
+      return relative!=='packages/agent-plugin'||!['skills','references','validators','scripts','schemas','manifests','resources.lock.json'].includes(local);
+    }});
   }
   const values={};
   for(const [id,relative]of records) {
     const value=JSON.parse(await readFile(path.join(directory,relative),'utf8'));
+    // These cases exercise legacy publication metadata only; the current v2
+    // package remains held until its producer-bound verification is integrated.
+    if(id==='plugin') {
+      const projection=value.extensions[namespace];
+      projection.schemaVersion=1;delete projection.resourceInventory;delete projection.projections.skills;
+    }
+    if(id==='sources') for(const source of value.sources) source.verified=true;
     (id==='plugin'?value.extensions[namespace]:value).status=status;
     values[id]=value;
     await writeFile(path.join(directory,relative),JSON.stringify(value));
@@ -67,4 +77,18 @@ for(const name of ['Dockerfile','devcontainer.json']) test(`base-image pin in a 
 test('released candidate rejects an array that coerces to a valid image digest',async(t)=>{
   const f=await fixture(t);const base=f.values.sources.sources[0];base.digest=[base.digest];await f.save('sources');
   await assert.rejects(validateDistribution(f.directory),/locked base.image digest/);
+});
+
+test('publisher requires explicit source roots to verify v2 resources',async(t)=>{
+  const f=await fixture(t); const p=f.values.plugin.extensions[namespace];
+  p.schemaVersion=2; p.resourceInventory='resources.lock.json'; p.projections.skills='skills/';
+  p.generatedFrom.primitiveImplementationCommit='0'.repeat(40);
+  await f.save('plugin');
+  await assert.rejects(validateDistribution(f.directory),/source admission requires explicit/);
+});
+
+test('v1 publisher rejects an undeclared skill projection',async(t)=>{
+  const f=await fixture(t,'draft');const dir=path.join(f.directory,'packages/agent-plugin/skills/hidden');
+  await mkdir(dir,{recursive:true});await writeFile(path.join(dir,'SKILL.md'),'unlisted');
+  await assert.rejects(validateDistribution(f.directory),/v1 package contains undeclared skill resources/);
 });

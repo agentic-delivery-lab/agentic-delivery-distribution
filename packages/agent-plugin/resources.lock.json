@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "primitiveRepository": "agentic-delivery-lab/agentic-delivery-agent-customizations",
+  "primitiveRepositoryId": 1380894656,
+  "primitiveRelease": "urn:agentic-delivery:primitive-release:0.2.0",
+  "releaseManifestCommit": "4ead1fea75312cf96ee0e6bf4eb70df0530ad059",
+  "implementationCommit": "82d2584357e86bb37fa7d5e1b89bb6759a2998f0",
+  "contentSha256": "f0756d16a2fdac674e61abd75f13a9a6a7fb28caaba79774483ad4969dfed28f",
+  "files": [
+    {
+      "sourcePath": "manifests/primitive-release.json",
+      "targetPath": "packages/agent-plugin/manifests/primitive-release.json",
+      "sourceCommit": "4ead1fea75312cf96ee0e6bf4eb70df0530ad059",
+      "contentSha256": "f03d5c1ddcdf976e078ad952a23014935a21f6f64c1b59df8c5a091c15bc30bd",
+      "mode": "100644"
+    },
+    {
+      "sourcePath": "references/architecture-authority.md",
+      "targetPath": "packages/agent-plugin/references/architecture-authority.md",
+      "sourceCommit": "82d2584357e86bb37fa7d5e1b89bb6759a2998f0",
+      "contentSha256": "6192a59bce96a42c400c9317fea79ad57c79036fd002fe08ec95d48ed81e28be",
+      "mode": "100644"
+    },
+    {
+      "sourcePath": "references/consumer-tools.md",
+      "targetPath": "packages/agent-plugin/references/consumer-tools.md",
+      "sourceCommit": "82d2584357e86bb37fa7d5e1b89bb6759a2998f0",
+      "contentSha256": "10f38fb16abc54938770bc852b6bae253760e0d417f252417a911df46b08c721",
+      "mode": "100644"
+    },
+    {
+      "sourcePath": "schemas/primitive-release.schema.json",
+      "targetPath": "packages/agent-plugin/schemas/primitive-release.schema.json",
+      "sourceCommit": "82d2584357e86bb37fa7d5e1b89bb6759a2998f0",
+      "contentSha256": "3062608c0a385503dec7dd2470722dcd8dc857b47fc2ef31769c17655cccb239",
+      "mode": "100644"
+    },
+    {
+      "sourcePath": "scripts/start-issue-branch.mjs",
+      "targetPath": "packages/agent-plugin/scripts/start-issue-branch.mjs",
+      "sourceCommit": "82d2584357e86bb37fa7d5e1b89bb6759a2998f0",
+      "contentSha256": "84e13ddc82df33cf947812eef13cae3e7a83a153a4029d480c1021f268bddf91",
+      "mode": "100644"
+    },
+    {
+      "sourcePath": "skills/architecture-decision/SKILL.md",
+      "targetPath": "packages/agent-plugin/skills/architecture-decision/SKILL.md",
+      "sourceCommit": "82d2584357e86bb37fa7d5e1b89bb6759a2998f0",
+      "contentSha256": "6bd8229f773f887b20c734eaef551647aac6703afd2a72cc475cc1f76215f859",
+      "mode": "100644"
+    },
+    {
+      "sourcePath": "skills/architecture-decision/agents/openai.yaml",
+      "targetPath": "packages/agent-plugin/skills/architecture-decision/agents/openai.yaml",
+      "sourceCommit": "82d2584357e86bb37fa7d5e1b89bb6759a2998f0",
+      "contentSha256": "16f848914e30f25d6c4c67f963395c0397634444e3d4d80b841eeed3cb1d60e8",
+      "mode": "100644"
+    },
+    {
+      "sourcePath": "skills/delivery-workflow/SKILL.md",
+      "targetPath": "packages/agent-plugin/skills/delivery-workflow/SKILL.md",
+      "sourceCommit": "82d2584357e86bb37fa7d5e1b89bb6759a2998f0",
+      "contentSha256": "9d4945482e5bef452264ae4f162c5662f13bf6b80f6cea4a5c250802df73aa81",
+      "mode": "100644"
+    },
+    {
+      "sourcePath": "skills/delivery-workflow/agents/openai.yaml",
+      "targetPath": "packages/agent-plugin/skills/delivery-workflow/agents/openai.yaml",
+      "sourceCommit": "82d2584357e86bb37fa7d5e1b89bb6759a2998f0",
+      "contentSha256": "69cd6d68dd216c8f31904dc511237c706db1f4fda471450617e2718bfc348f94",
+      "mode": "100644"
+    },
+    {
+      "sourcePath": "skills/plain-language-communication/SKILL.md",
+      "targetPath": "packages/agent-plugin/skills/plain-language-communication/SKILL.md",
+      "sourceCommit": "82d2584357e86bb37fa7d5e1b89bb6759a2998f0",
+      "contentSha256": "7878c204fc06b5ecf297089abb890514ea94044c1515a06436520346b7090676",
+      "mode": "100644"
+    },
+    {
+      "sourcePath": "skills/plain-language-communication/agents/openai.yaml",
+      "targetPath": "packages/agent-plugin/skills/plain-language-communication/agents/openai.yaml",
+      "sourceCommit": "82d2584357e86bb37fa7d5e1b89bb6759a2998f0",
+      "contentSha256": "8414db27e2a881d12b5a15428666dae2734b5b6a1e3ff90a9076d5084000e549",
+      "mode": "100644"
+    },
+    {
+      "sourcePath": "skills/ubiquitous-language/SKILL.md",
+      "targetPath": "packages/agent-plugin/skills/ubiquitous-language/SKILL.md",
+      "sourceCommit": "82d2584357e86bb37fa7d5e1b89bb6759a2998f0",
+      "contentSha256": "f77b398482dfb2156d6caa3e8adcb91007d9045a33e755f09ea35997f9beda5d",
+      "mode": "100644"
+    },
+    {
+      "sourcePath": "skills/ubiquitous-language/agents/openai.yaml",
+      "targetPath": "packages/agent-plugin/skills/ubiquitous-language/agents/openai.yaml",
+      "sourceCommit": "82d2584357e86bb37fa7d5e1b89bb6759a2998f0",
+      "contentSha256": "33f92fcd359d7747da1ae532f346d0499c26c00152f5a0829dfee149e5c2018c",
+      "mode": "100644"
+    },
+    {
+      "sourcePath": "validators/repository-delivery/validate-branch-name.mjs",
+      "targetPath": "packages/agent-plugin/validators/repository-delivery/validate-branch-name.mjs",
+      "sourceCommit": "82d2584357e86bb37fa7d5e1b89bb6759a2998f0",
+      "contentSha256": "5d880ea8fb1f594a642d78c403f2f4b24977a87eb5de4dddd2cc805dd08e4821",
+      "mode": "100644"
+    },
+    {
+      "sourcePath": "validators/repository-delivery/validate-source-issue.mjs",
+      "targetPath": "packages/agent-plugin/validators/repository-delivery/validate-source-issue.mjs",
+      "sourceCommit": "82d2584357e86bb37fa7d5e1b89bb6759a2998f0",
+      "contentSha256": "59a9516df34b480b1f88f494e594c04acfdf0886b5edde4ef8911ef9f5340736",
+      "mode": "100644"
+    },
+    {
+      "sourcePath": "validators/workspace-lifecycle/README.md",
+      "targetPath": "packages/agent-plugin/validators/workspace-lifecycle/README.md",
+      "sourceCommit": "82d2584357e86bb37fa7d5e1b89bb6759a2998f0",
+      "contentSha256": "9feba4e8c15b64795b098571145a9fc93ebbc7f14af90b5d18ea1b988605ae3b",
+      "mode": "100644"
+    },
+    {
+      "sourcePath": "validators/workspace-lifecycle/workspace_guard.py",
+      "targetPath": "packages/agent-plugin/validators/workspace-lifecycle/workspace_guard.py",
+      "sourceCommit": "82d2584357e86bb37fa7d5e1b89bb6759a2998f0",
+      "contentSha256": "53b67aa620bfde5166db61eb8e2876b171abe7071f6ad05c762b58b6587df06a",
+      "mode": "100644"
+    }
+  ]
+}

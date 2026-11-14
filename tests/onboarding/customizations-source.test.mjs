@@ -39,7 +39,7 @@ test('Distribution rejects disagreement between current-name source locks before
   const fixture = await mkdtemp(path.join(os.tmpdir(), 'distribution-customizations-'));
   t.after(() => rm(fixture, { recursive: true, force: true }));
   await cp(root, fixture, { recursive: true, filter: file => path.relative(root, file).split(path.sep)[0] !== '.git' });
-  await assert.doesNotReject(() => validateDistribution(fixture));
+  await assert.rejects(validateDistribution(fixture), /source admission requires explicit/);
   const file = path.join(fixture, 'manifests/sources.lock.json');
   const lock = JSON.parse(await readFile(file, 'utf8'));
   const source = lock.sources.find(source => source.id === 'primitives');

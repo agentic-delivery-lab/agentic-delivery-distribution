@@ -8,7 +8,7 @@ import { sourceGit, sourceToolEnvironment, verifyNativeGitSource, verifySourceCh
 import { workflowProjectionErrors } from './bootstrap-workflow-contract.mjs';
 
 // Validation tooling is a separate source role; this does not repin runtime.
-export const VALIDATION_SOURCE_COMMIT = 'd81f1d8095802ab06a96555c4f08396545ad05b6';
+export const VALIDATION_SOURCE_COMMIT = 'cbf920074addeea8e833729f5ded84bcaa30326d';
 const CONTROL_PLANE = 'agentic-delivery-lab/agentic-delivery';
 const exec = promisify(execFile);
 
@@ -17,7 +17,11 @@ export function requireSourceRoots(roots) {
     || ['controlPlaneRoot', 'architectureRoot', 'primitivesRoot'].some((key) => typeof roots[key] !== 'string' || !roots[key])) {
     throw new Error('Bootstrap source admission requires explicit Control Plane, Architecture and Customizations roots.');
   }
-  return Object.freeze({ controlPlaneRoot: roots.controlPlaneRoot,
+  const validationToolRoot = roots.validationToolRoot ?? roots.controlPlaneRoot;
+  if (typeof validationToolRoot !== 'string' || !validationToolRoot) {
+    throw new Error('Bootstrap validation tool root must identify an explicit source checkout.');
+  }
+  return Object.freeze({ controlPlaneRoot: roots.controlPlaneRoot, validationToolRoot,
     architectureRoot: roots.architectureRoot, primitivesRoot: roots.primitivesRoot });
 }
 
@@ -66,14 +70,19 @@ function document(data, relative) {
   return JSON.parse(entry.bytes.toString('utf8'));
 }
 
-/** Native source/provenance validation; deliberately separate from release readiness. */
-export async function validateBootstrapSources({ distributionRoot, sourceRoots }) {
+async function validateSources({ distributionRoot, sourceRoots }, requireNativeDistribution) {
   sourceRoots = requireSourceRoots(sourceRoots);
   try {
     const commit = (await sourceGit(distributionRoot, 'rev-parse', 'HEAD')).toString().trim();
     await verifySourceCheckout(distributionRoot, commit);
-    const distribution = await verifyNativeGitSource({ root: distributionRoot,
-      repository: 'agentic-delivery-lab/agentic-delivery-distribution', repositoryId: 1380894705, commit });
+    const distribution = requireNativeDistribution ? await verifyNativeGitSource({ root: distributionRoot,
+      repository: 'agentic-delivery-lab/agentic-delivery-distribution', repositoryId: 1380894705, commit }) : null;
+    // The graph reads release metadata from this checkout. When it differs
+    // from the tool checkout, bind and recheck it independently as well.
+    const controllerRecordCommit = (await sourceGit(sourceRoots.controlPlaneRoot, 'rev-parse', 'HEAD')).toString().trim();
+    await verifySourceCheckout(sourceRoots.controlPlaneRoot, controllerRecordCommit);
+    const controllerRecord = await verifyNativeGitSource({ root: sourceRoots.controlPlaneRoot,
+      repository: CONTROL_PLANE, repositoryId: 1358455028, commit: controllerRecordCommit });
     const data = await projectionData(distributionRoot, commit);
     const bundle = document(data, 'manifests/workflow-bundle.json');
     const lock = document(data, 'manifests/sources.lock.json');
@@ -92,7 +101,7 @@ export async function validateBootstrapSources({ distributionRoot, sourceRoots }
       ['architecture', sourceRoots.architectureRoot, 'agentic-delivery-lab/agentic-delivery-architecture', 1380894616, bundle.architecture?.commit],
       ['primitives', sourceRoots.primitivesRoot, 'agentic-delivery-lab/agentic-delivery-agent-customizations', 1380894656, capabilities.sourceCommit],
       ['distribution-workflow', sourceRoots.controlPlaneRoot, CONTROL_PLANE, 1358455028, bundle.workflowSource?.commit],
-      ['source-validation', sourceRoots.controlPlaneRoot, CONTROL_PLANE, 1358455028, VALIDATION_SOURCE_COMMIT],
+      ['source-validation', sourceRoots.validationToolRoot, CONTROL_PLANE, 1358455028, VALIDATION_SOURCE_COMMIT],
     ];
     const sources = [];
     for (const [id, root, repository, repositoryId, sourceCommit] of roles) {
@@ -105,8 +114,8 @@ export async function validateBootstrapSources({ distributionRoot, sourceRoots }
     }
     // Execute only the accepted canonical tool checkout. The lockfile and all
     // tracked code/data must match; installation of its dependencies is explicit.
-    await verifySourceCheckout(sourceRoots.controlPlaneRoot, VALIDATION_SOURCE_COMMIT);
-    const moduleUrl = pathToFileURL(path.join(sourceRoots.controlPlaneRoot, 'scripts/validate-release-chain.mjs')).href;
+    await verifySourceCheckout(sourceRoots.validationToolRoot, VALIDATION_SOURCE_COMMIT);
+    const moduleUrl = pathToFileURL(path.join(sourceRoots.validationToolRoot, 'scripts/validate-release-chain.mjs')).href;
     const result = await withProjectionSnapshot(data, async (snapshot) => {
       const script = `import {readFile} from 'node:fs/promises';
         const tool = await import(${JSON.stringify(moduleUrl)});
@@ -123,17 +132,30 @@ export async function validateBootstrapSources({ distributionRoot, sourceRoots }
     if (graph?.status !== 'passed' || graph.validationScope !== 'public-distribution') {
       throw new Error('Canonical public validation returned an unsupported result.');
     }
-    await verifySourceCheckout(sourceRoots.controlPlaneRoot, VALIDATION_SOURCE_COMMIT);
+    await verifySourceCheckout(sourceRoots.validationToolRoot, VALIDATION_SOURCE_COMMIT);
+    await verifySourceCheckout(sourceRoots.controlPlaneRoot, controllerRecordCommit);
     await verifySourceCheckout(distributionRoot, commit);
     const architecture = JSON.parse((await sourceGit(sourceRoots.architectureRoot, 'show', `${bundle.architecture.commit}:architecture/generated/architecture-release.json`)).toString());
     const primitives = JSON.parse((await sourceGit(sourceRoots.primitivesRoot, 'show', `${capabilities.sourceCommit}:manifests/primitive-release.json`)).toString());
-    return { data, graph, proof: { distribution, sources },
+    return { data, graph, proof: { distribution, controllerRecord, sources },
       releaseStatuses: [bundle.status, lock.status, capabilities.status, architecture.status, primitives.status,
         document(data, 'manifests/automation-projections.lock.json').status,
         result.pluginStatus] };
   } catch (error) {
-    throw new Error(`Bootstrap source admission failed: ${error.message}`);
+    const label = requireNativeDistribution ? 'Bootstrap source admission' : 'Distribution candidate source validation';
+    throw new Error(`${label} failed: ${error.message}`);
   }
+}
+
+/** Native source/provenance validation; deliberately separate from release readiness. */
+export async function validateBootstrapSources(options) {
+  return validateSources(options, true);
+}
+
+/** Verify a candidate's immutable data and admitted producers; never authorize writes. */
+export async function validateDistributionCandidateSources(options) {
+  const { graph } = await validateSources(options, false);
+  return { status: 'passed', validationScope: 'candidate-public-distribution', graph };
 }
 
 export async function admitBootstrapSources(options) {

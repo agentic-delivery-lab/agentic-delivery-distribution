@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { applyBootstrap } from '../../bootstrap/src/bootstrap-projection.mjs';
+import { markSyntheticSourcesVerified } from '../fixtures/synthetic-source-lock.mjs';
 
 const root = path.resolve(import.meta.dirname, '../..');
 const invalidManifests = [
@@ -63,6 +64,7 @@ for (const [label, filename, mutate] of cases) {
     // Synthetic data only: no Git checkout, dependencies or source executable.
     await cp(path.join(root, 'manifests'), path.join(source, 'manifests'), { recursive: true });
     await cp(path.join(root, 'bootstrap/templates'), path.join(source, 'bootstrap/templates'), { recursive: true });
+    await markSyntheticSourcesVerified(source);
     await writeFile(path.join(consumer, 'AGENTS.md'), 'Owner instructions.\n');
     const manifestPath = path.join(source, 'manifests', filename);
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));

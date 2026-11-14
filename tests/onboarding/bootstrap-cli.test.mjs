@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { test } from 'node:test';
 
 import { applyBootstrap as applyProjection } from '../../bootstrap/src/bootstrap-projection.mjs';
+import { copySyntheticBundle } from '../fixtures/synthetic-source-lock.mjs';
 
 const root = path.resolve(import.meta.dirname, '../..');
 const run = promisify(execFile);
@@ -28,7 +29,10 @@ async function fixture(t) {
 test('existing bootstrap CLI rolls back without requiring the Distribution checkout as an input', async (t) => {
   const { target, command } = await fixture(t);
   // Synthetic installation tests transaction restoration, not release admission.
-  await applyProjection({ distributionRoot: root, targetRoot: target, force: true });
+  const source = path.join(target, 'synthetic-source');
+  await copySyntheticBundle(root, source);
+  await applyProjection({ distributionRoot: source, targetRoot: target, force: true });
+  await rm(source, { recursive: true, force: true });
   assert.match((await command(['--rollback'], path.join(target, 'absent-source'))).stdout, /Restored/);
   assert.equal(await readFile(path.join(target, 'AGENTS.md'), 'utf8'), 'Original consumer instructions.\n');
   assert.equal((await lstat(path.join(target, 'AGENTS.md'))).mode & 0o777, 0o600);

@@ -23,12 +23,12 @@ with tempfile.TemporaryDirectory(prefix='w21-adapter-survivor-') as temporary:
     fcntl.flock(held, fcntl.LOCK_SH)
     env = {key: value for key, value in os.environ.items()
            if not key.startswith('GIT_') and key not in ('NODE_OPTIONS', 'NODE_PATH')}
-    env.update(W16_ROOT=str(repo), W16_FD=str(held.fileno()), W16_NODE=node)
+    env.update(W16_ROOT=str(repo), W16_FD=str(held.fileno()))
     script = f'''import {{createLeaseCommandExecutor}} from {module!r};
 import {{observeConsumerToolFile}} from {observer!r};
 const root=process.env.W16_ROOT;
 const exec=await createLeaseCommandExecutor({{leaseFd:+process.env.W16_FD,root,
-  tools:{{git:await observeConsumerToolFile('/usr/bin/git'),gh:await observeConsumerToolFile(process.env.W16_NODE)}},
+  tools:{{git:await observeConsumerToolFile('/usr/bin/git'),gh:await observeConsumerToolFile('/usr/bin/true')}},
   environment:{{PATH:'/usr/bin:/bin'}}}});
 console.log('READY');
 await exec('git',['-C',root,'-c','alias.survivor=!exec /bin/sleep 30','survivor'],

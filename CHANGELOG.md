@@ -10,6 +10,8 @@
 
 ### Fixed
 
+- Keep the Linux descendant-lease regression independent of the Node runtime
+  binary size by using a small inert executable for its unused GitHub CLI slot.
 - Source validation now enumerates nested immutable Git blobs, allowing exact
   checkout verification and Distribution projection reads to cover ordinary
   repository trees. Ignore the CI-owned `.native-validation/` source checkouts

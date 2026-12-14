@@ -21,14 +21,17 @@ with tempfile.TemporaryDirectory(prefix='w21-adapter-survivor-') as temporary:
     lock = repo / '.git/codex-workspace-lifecycle.lock'
     held = open(lock, 'w', encoding='utf8')
     fcntl.flock(held, fcntl.LOCK_SH)
+    inert_gh = pathlib.Path(temporary) / 'unused-gh'
+    inert_gh.write_text('#!/bin/sh\nexit 0\n', encoding='utf8')
+    inert_gh.chmod(0o700)
     env = {key: value for key, value in os.environ.items()
            if not key.startswith('GIT_') and key not in ('NODE_OPTIONS', 'NODE_PATH')}
-    env.update(W16_ROOT=str(repo), W16_FD=str(held.fileno()))
+    env.update(W16_ROOT=str(repo), W16_FD=str(held.fileno()), W16_GH=str(inert_gh))
     script = f'''import {{createLeaseCommandExecutor}} from {module!r};
 import {{observeConsumerToolFile}} from {observer!r};
 const root=process.env.W16_ROOT;
 const exec=await createLeaseCommandExecutor({{leaseFd:+process.env.W16_FD,root,
-  tools:{{git:await observeConsumerToolFile('/usr/bin/git'),gh:await observeConsumerToolFile('/usr/bin/true')}},
+  tools:{{git:await observeConsumerToolFile('/usr/bin/git'),gh:await observeConsumerToolFile(process.env.W16_GH)}},
   environment:{{PATH:'/usr/bin:/bin'}}}});
 console.log('READY');
 await exec('git',['-C',root,'-c','alias.survivor=!exec /bin/sleep 30','survivor'],
@@ -38,9 +41,12 @@ await exec('git',['-C',root,'-c','alias.survivor=!exec /bin/sleep 30','survivor'
                               pass_fds=(held.fileno(),), stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, text=True, start_new_session=True)
     try:
-        readable, _, _ = select.select([parent.stdout], [], [], 8)
-        if not readable or parent.stdout.readline().strip() != 'READY':
-            raise RuntimeError('adapter did not start')
+        readable, _, _ = select.select([parent.stdout, parent.stderr], [], [], 8)
+        ready = parent.stdout.readline().strip() if parent.stdout in readable else None
+        if ready != 'READY':
+            code = parent.poll()
+            details = parent.stderr.read().strip() if code is not None else ''
+            raise RuntimeError(f'adapter did not start (exit={code}): {details}')
         gitpid = None
         for _ in range(500):
             try:

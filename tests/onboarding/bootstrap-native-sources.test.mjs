@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
-import { sourceToolEnvironment, verifyNativeGitSource, verifySourceCheckout } from '../../bootstrap/src/bootstrap-native-sources.mjs';
+import { sourceToolEnvironment, sourceTreeEntries, verifyNativeGitSource, verifySourceCheckout } from '../../bootstrap/src/bootstrap-native-sources.mjs';
 
 const exec = promisify(execFile);
 const repository = 'agentic-delivery-lab/agentic-delivery';
@@ -28,7 +28,9 @@ async function fixture(t) {
   const git = async (...args) => (await exec('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-C', root, ...args])).stdout.trim();
   await git('init', '-b', 'main');
   await writeFile(path.join(root, 'tracked.txt'), 'Synthetic native-source binding fixture.\n');
-  await git('add', 'tracked.txt');
+  await mkdir(path.join(root, 'manifests'));
+  await writeFile(path.join(root, 'manifests', 'nested.json'), '{}\n');
+  await git('add', '.');
   await git('-c', 'user.name=Synthetic source fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'Synthetic source');
   const commit = await git('rev-parse', 'HEAD');
   const tree = await git('rev-parse', 'HEAD^{tree}');
@@ -58,6 +60,7 @@ test('native binding proves canonical numeric identity, accepted ancestry and ex
   assert.equal(result.tree, f.tree);
   assert.equal(result.observedDefaultHead, f.commit);
   assert.equal(f.requests.length, 3);
+  assert.ok((await sourceTreeEntries(f.root, f.commit)).some((entry) => entry.endsWith('\tmanifests/nested.json')));
   await assert.doesNotReject(verifySourceCheckout(f.root, f.commit));
 });
 

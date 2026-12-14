@@ -4,7 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { sourceGit, sourceToolEnvironment, verifyNativeGitSource, verifySourceCheckout } from './bootstrap-native-sources.mjs';
+import { sourceGit, sourceTreeEntries, sourceToolEnvironment, verifyNativeGitSource, verifySourceCheckout } from './bootstrap-native-sources.mjs';
 import { workflowProjectionErrors } from './bootstrap-workflow-contract.mjs';
 
 // Validation tooling is a separate source role; this does not repin runtime.
@@ -26,7 +26,7 @@ export function requireSourceRoots(roots) {
 }
 
 async function projectionData(root, commit) {
-  const entries = (await sourceGit(root, 'ls-tree', '-rz', '--full-tree', commit)).toString().split('\0').filter(Boolean);
+  const entries = await sourceTreeEntries(root, commit);
   const data = [];
   let size = 0;
   for (const entry of entries) {

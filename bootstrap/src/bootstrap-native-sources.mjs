@@ -40,6 +40,13 @@ export async function sourceGit(root, ...args) {
   }
 }
 
+/** List the immutable file blobs under a source commit, including nested paths. */
+export async function sourceTreeEntries(root, commit) {
+  if (!SHA.test(commit ?? '')) throw new Error('Immutable source commit required.');
+  return (await sourceGit(root, 'ls-tree', '-r', '-z', '--full-tree', commit))
+    .toString().split('\0').filter(Boolean);
+}
+
 async function repositoryRoot(root) {
   if (typeof root !== 'string' || await realpath(root) !== path.resolve(root)
     || !(await lstat(root)).isDirectory()) throw new Error('source root must be a canonical directory');
@@ -119,7 +126,7 @@ export async function verifySourceCheckout(root, commit) {
       throw new Error('source checkout differs or contains untracked inputs');
     }
     await sourceGit(root, 'diff-index', '--cached', '--quiet', commit, '--');
-    const entries = (await sourceGit(root, 'ls-tree', '-rz', '--full-tree', commit)).toString().split('\0').filter(Boolean);
+    const entries = await sourceTreeEntries(root, commit);
     if (entries.length > 2000) throw new Error('source checkout exceeds the supported file bound');
     let size = 0;
     for (const entry of entries) {

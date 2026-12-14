@@ -12,7 +12,8 @@
 
 - Source validation now enumerates nested immutable Git blobs, allowing exact
   checkout verification and Distribution projection reads to cover ordinary
-  repository trees.
+  repository trees. Ignore the CI-owned `.native-validation/` source checkouts
+  so they do not appear as untracked Distribution input during that check.
 - Bootstrap keeps its private recovery journal out of untracked Git status by
   planning a narrow `.gitignore` rule and restoring the prior workfile on
   rollback when it has no intervening edits. A tracked journal holds planning

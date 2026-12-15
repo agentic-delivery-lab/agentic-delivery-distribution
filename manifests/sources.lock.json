@@ -13,7 +13,7 @@
       "id": "control-plane",
       "kind": "git",
       "repository": "agentic-delivery-lab/agentic-delivery",
-      "commit": "98495275481aff381180771da6eba9da95bc7816",
+      "commit": "f3b3bf1ab60f62ebafa44c38c7ce56e908900227",
       "verified": true,
       "repositoryId": 1358455028
     },
@@ -21,7 +21,7 @@
       "id": "architecture",
       "kind": "git",
       "repository": "agentic-delivery-lab/agentic-delivery-architecture",
-      "commit": "59df514a3a6dc8a75b79b3fc75fe61aae4e6fdf3",
+      "commit": "039196a4c7c097097b5b92fe2e3203dd178c2266",
       "verified": true,
       "repositoryId": 1380894616
     },
@@ -29,7 +29,7 @@
       "id": "primitives",
       "kind": "git",
       "repository": "agentic-delivery-lab/agentic-delivery-agent-customizations",
-      "commit": "69beab027d8b28fc082fa6054f4def5ba0146e3c",
+      "commit": "4ead1fea75312cf96ee0e6bf4eb70df0530ad059",
       "verified": true,
       "repositoryId": 1380894656
     },
@@ -37,7 +37,7 @@
       "id": "distribution-workflow",
       "kind": "git",
       "repository": "agentic-delivery-lab/agentic-delivery",
-      "commit": "4d7448c0d628bd591d16c57082204391f1faeffd",
+      "commit": "68ba4c69ced4a659f0e6af54052200642d376456",
       "verified": true,
       "repositoryId": 1358455028
     },
@@ -46,7 +46,7 @@
       "kind": "git",
       "repository": "agentic-delivery-lab/agentic-delivery",
       "repositoryId": 1358455028,
-      "commit": "d81f1d8095802ab06a96555c4f08396545ad05b6",
+      "commit": "cbf920074addeea8e833729f5ded84bcaa30326d",
       "verified": true
     }
   ]

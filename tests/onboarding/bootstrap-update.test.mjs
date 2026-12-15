@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import * as bootstrap from '../../bootstrap/src/bootstrap-projection.mjs';
+import { markSyntheticSourcesVerified } from '../fixtures/synthetic-source-lock.mjs';
 
 const repositoryRoot = path.resolve(import.meta.dirname, '../..');
 const lockPath = '.agentic-delivery/distribution.lock.json';
@@ -21,6 +22,7 @@ async function copyBundle(destination) {
   await mkdir(path.join(destination, 'bootstrap'), { recursive: true });
   await cp(path.join(repositoryRoot, 'bootstrap/templates'), path.join(destination, 'bootstrap/templates'), { recursive: true });
   await cp(path.join(repositoryRoot, 'manifests'), path.join(destination, 'manifests'), { recursive: true });
+  await markSyntheticSourcesVerified(destination);
 }
 
 async function snapshot(root) {

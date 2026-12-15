@@ -6,11 +6,13 @@ import test from 'node:test';
 import { promisify } from 'node:util';
 import { applyBootstrap } from '../../bootstrap/src/bootstrap.mjs';
 import { validateBootstrapSources, VALIDATION_SOURCE_COMMIT } from '../../bootstrap/src/bootstrap-admission.mjs';
+import { validateDistribution } from '../../tools/validate-distribution.mjs';
 
 const exec = promisify(execFile);
 const root = path.resolve(import.meta.dirname, '../..');
 const sourceRoots = {
   controlPlaneRoot: process.env.BOOTSTRAP_CONTROL_PLANE_ROOT ?? path.resolve(root, '../agentic-delivery'),
+  validationToolRoot: process.env.BOOTSTRAP_VALIDATION_TOOL_ROOT ?? process.env.BOOTSTRAP_CONTROL_PLANE_ROOT ?? path.resolve(root, '../agentic-delivery'),
   architectureRoot: process.env.BOOTSTRAP_ARCHITECTURE_ROOT ?? path.resolve(root, '../agentic-delivery-architecture'),
   primitivesRoot: process.env.BOOTSTRAP_CUSTOMIZATIONS_ROOT ?? path.resolve(root, '../agentic-delivery-primitives'),
 };
@@ -18,7 +20,7 @@ async function git(directory, ...args) {
   return (await exec('git', ['--no-replace-objects', '--no-lazy-fetch', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-C', directory, ...args])).stdout.trim();
 }
 
-async function fixture(t, { corruptDigest = false, corruptWorkflow = false, releasedDistribution = false } = {}) {
+async function fixture(t, { corruptDigest = false, corruptWorkflow = false, corruptResource = false, releasedDistribution = false, unverifiedControlPlane = false } = {}) {
   const callerRoots = { ...sourceRoots };
   const container = path.resolve(root, '../agentic-delivery-distribution.worktrees/owned-fixtures');
   await mkdir(container, { recursive: true });
@@ -28,9 +30,17 @@ async function fixture(t, { corruptDigest = false, corruptWorkflow = false, rele
   const targetRoot = path.join(owned, 'consumer');
   await mkdir(distributionRoot); await mkdir(targetRoot);
   await writeFile(path.join(targetRoot, 'unrelated.txt'), 'Preserve owner bytes.\n');
-  for (const relative of ['manifests', 'bootstrap/templates', 'packages/agent-plugin']) {
+  for (const relative of ['manifests', '.devcontainer', 'bootstrap/templates', 'packages/agent-plugin']) {
     await mkdir(path.dirname(path.join(distributionRoot, relative)), { recursive: true });
     await cp(path.join(root, relative), path.join(distributionRoot, relative), { recursive: true });
+  }
+  if (corruptResource) await writeFile(path.join(distributionRoot, 'packages/agent-plugin/skills/architecture-decision/SKILL.md'), 'altered candidate bytes');
+  {
+    const filename = path.join(distributionRoot, 'manifests/sources.lock.json');
+    const lock = JSON.parse(await readFile(filename, 'utf8'));
+    lock.sources.find(source => source.id === 'control-plane').verified = !unverifiedControlPlane;
+    lock.sources.find(source => source.id === 'distribution-workflow').verified = true;
+    await writeFile(filename, JSON.stringify(lock));
   }
   if (releasedDistribution) {
     // Synthetic local publication declarations do not approve real producers.
@@ -75,7 +85,8 @@ async function fixture(t, { corruptDigest = false, corruptWorkflow = false, rele
     const parts = parsed.pathname.split('/'); const repository = parts.slice(2, 4).join('/');
     const [id, directory] = repositories[repository];
     if (parts.length === 4) return Response.json({ id: faults.repositoryId ?? id, full_name: repository, default_branch: 'main' });
-    if (parts[4] === 'commits') return Response.json({ sha: await git(directory, 'rev-parse', 'HEAD') });
+    if (parts[4] === 'commits') return Response.json({ sha: repository.endsWith('agentic-delivery-architecture')
+      ? '039196a4c7c097097b5b92fe2e3203dd178c2266' : await git(directory, 'rev-parse', 'HEAD') });
     assert.equal(parts[4], 'compare');
     const [commit, head] = parts[5].split('...');
     await git(directory, 'merge-base', '--is-ancestor', commit, head);
@@ -83,8 +94,45 @@ async function fixture(t, { corruptDigest = false, corruptWorkflow = false, rele
       base_commit: { sha: commit, commit: { tree: { sha: await git(directory, 'rev-parse', `${commit}^{tree}`) } } },
       merge_base_commit: { sha: commit } });
   });
-  return { distributionRoot, targetRoot, sourceRoots: callerRoots, faults };
+  return { distributionRoot, targetRoot, sourceRoots: callerRoots, faults, owned };
 }
+
+test('candidate graph uses a separate exact accepted validation tool checkout', async (t) => {
+  const f = await fixture(t);
+  const result = await validateBootstrapSources(f);
+  assert.equal(result.graph.status, 'passed');
+  assert.equal(result.graph.distribution.skillResources.resources, 17);
+  assert.equal(result.proof.sources.at(-1).commit, VALIDATION_SOURCE_COMMIT);
+  assert.ok(result.releaseStatuses.includes('draft'));
+  await assert.rejects(validateBootstrapSources({ ...f, sourceRoots: { ...f.sourceRoots,
+    validationToolRoot: f.sourceRoots.controlPlaneRoot } }), /exact supported immutable input/i);
+  assert.deepEqual(await readdir(f.targetRoot), ['unrelated.txt']);
+});
+
+test('v2 candidate quality check verifies producer-bound bytes without admitting apply', async (t) => {
+  const f = await fixture(t);
+  assert.deepEqual(await validateDistribution(f.distributionRoot, { sourceRoots: f.sourceRoots }),
+    { files: 3, sources: 6, automationTemplates: 2 });
+  await assert.rejects(applyBootstrap({ ...f, force: true }), /requires released/i);
+  assert.deepEqual(await readdir(f.targetRoot), ['unrelated.txt']);
+});
+
+test('v2 candidate quality check rejects altered projected resources', async (t) => {
+  const f = await fixture(t, { corruptResource: true });
+  await assert.rejects(validateDistribution(f.distributionRoot, { sourceRoots: f.sourceRoots }), /resource bytes differ/i);
+  assert.deepEqual(await readdir(f.targetRoot), ['unrelated.txt']);
+});
+
+test('controller release metadata checkout cannot differ from its admitted commit', async (t) => {
+  const f = await fixture(t);
+  const copy = path.join(f.owned, 'controller-record');
+  await exec('git', ['clone', '--shared', '--no-hardlinks', f.sourceRoots.controlPlaneRoot, copy]);
+  const record = path.join(copy, 'config/controller-release.json');
+  await writeFile(record, `${await readFile(record, 'utf8')}\n`);
+  await assert.rejects(validateBootstrapSources({ ...f, sourceRoots: { ...f.sourceRoots, controlPlaneRoot: copy } }),
+    /exact supported immutable input/i);
+  assert.deepEqual(await readdir(f.targetRoot), ['unrelated.txt']);
+});
 
 test('source validation reuses the exact accepted public tool with real producer digests', async (t) => {
   const f = await fixture(t);
@@ -125,12 +173,9 @@ test('wrong actual workflow pin holds force apply despite a matching comment', a
 });
 
 
-test('released local declarations cannot replace producer release admission', async (t) => {
-  const f = await fixture(t, { releasedDistribution: true });
-  const source = await validateBootstrapSources(f);
-  assert.equal(source.graph.status, 'passed');
-  assert.equal(source.releaseStatuses.filter((status) => status === 'draft').length, 2);
-  await assert.rejects(applyBootstrap({ ...f, force: true }), /requires released/i);
+test('released local declarations cannot replace an unverified controller source', async (t) => {
+  const f = await fixture(t, { releasedDistribution: true, unverifiedControlPlane: true });
+  await assert.rejects(applyBootstrap({ ...f, force: true }), /verified control-plane/i);
   assert.deepEqual(await readdir(f.targetRoot), ['unrelated.txt']);
   assert.equal(await readFile(path.join(f.targetRoot, 'unrelated.txt'), 'utf8'), 'Preserve owner bytes.\n');
 });

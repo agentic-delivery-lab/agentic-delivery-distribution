@@ -12,6 +12,6 @@ permissions:
 
 jobs:
   control-plane-contract:
-    uses: agentic-delivery-lab/agentic-delivery/.github/workflows/agentic-delivery-quality.yml@4d7448c0d628bd591d16c57082204391f1faeffd
+    uses: agentic-delivery-lab/agentic-delivery/.github/workflows/agentic-delivery-quality.yml@68ba4c69ced4a659f0e6af54052200642d376456
     with:
-      controller_commit: 98495275481aff381180771da6eba9da95bc7816
+      controller_commit: f3b3bf1ab60f62ebafa44c38c7ce56e908900227

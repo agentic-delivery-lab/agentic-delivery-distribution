@@ -41,14 +41,29 @@ pnpm bootstrap:rollback # explicitly restore the last changed installation
 Apply requires explicit `AGENTIC_DELIVERY_CONTROL_PLANE_ROOT`,
 `AGENTIC_DELIVERY_ARCHITECTURE_ROOT` and
 `AGENTIC_DELIVERY_CUSTOMIZATIONS_ROOT` checkout paths. The Control Plane checkout
-must be the accepted validation source
-`d81f1d8095802ab06a96555c4f08396545ad05b6`, with its frozen-lockfile dependencies
+contains the selected controller release record and source objects. Set
+`AGENTIC_DELIVERY_VALIDATION_TOOL_ROOT` when the accepted validation tool is in
+a separate checkout; otherwise the Control Plane checkout is used for both roles.
+The tool checkout must be exactly
+`cbf920074addeea8e833729f5ded84bcaa30326d`, with its frozen-lockfile dependencies
 installed. This tool source is separate from runtime and reusable-workflow pins.
 Tracked-source verification does not attest local Node/Git binaries or ignored
 installed dependency trees; their admitted tool/profile evidence remains a
 separate release prerequisite.
 The `source-validation` source-lock row records the role; a local `verified`
 flag does not establish admission.
+
+For a version 2 skill projection, `pnpm distribution:check` also needs these
+checkout paths. It verifies the candidate's exact committed bytes and the
+native producer sources, then runs the pinned public graph reader. The
+Distribution candidate itself need not be merged for this quality check;
+passing it does not approve a release or authorize bootstrap writes. An
+uncommitted checkout or an unaccepted controller source holds the check.
+The current draft selects controller source `f3b3bf1ab60f62ebafa44c38c7ce56e908900227`
+and workflow source `68ba4c69ced4a659f0e6af54052200642d376456`. Both were
+observed in the native Control Plane default-branch history after source merge
+`496801510e5aaf6d086d705875cfac399e7ea243`. This does not accept the draft
+controller release or authorize runtime activation.
 
 The supported `bootstrap.mjs` apply entry point verifies exact checkout bytes,
 native numeric repository identities, immutable commit objects and trees, and
@@ -80,16 +95,17 @@ Recovery and rollback require neither source checkouts nor network access.
 it is not a source-admission entry point. Synthetic transaction tests use that
 layer; supported-entry-point admission tests remain separate.
 
-Onboarding integration tests need the three pinned public checkouts described
+Onboarding integration tests need the pinned public checkouts described
 above. CI provides them with complete history and frozen tool dependencies.
-`BOOTSTRAP_CONTROL_PLANE_ROOT`, `BOOTSTRAP_ARCHITECTURE_ROOT` and
+`BOOTSTRAP_CONTROL_PLANE_ROOT`, `BOOTSTRAP_VALIDATION_TOOL_ROOT`, `BOOTSTRAP_ARCHITECTURE_ROOT` and
 `BOOTSTRAP_CUSTOMIZATIONS_ROOT` can select equivalent test checkouts. Those tests
 mock REST responses for synthetic Distribution commits while running actual Git,
 the pinned public validator and producer digest tools. They do not prove native
 hosting or adoption; separate live native-binding observations are retained.
 
-The projection stage reads only paths declared in `manifests/workflow-bundle.json`.
-It preflights every target before writing, refuses symbolic links in source,
+The projection stage reads the source paths declared in `manifests/workflow-bundle.json`
+and preflights the consumer `.gitignore` workfile. It preflights every target
+before writing, refuses symbolic links in source,
 consumer and provenance paths (including their parent directories), and
 writes `.agentic-delivery/distribution.lock.json` with the bundle pins and
 source SHA-256 values. A conflict is never silently overwritten. Before file planning,
@@ -129,9 +145,17 @@ tree on ext2/3/4, Btrfs, XFS, tmpfs or overlayfs, with other writers and consume
 stopped. Other filesystem types are rejected before writes. Path checks do not isolate
 hostile concurrent directory renames. Before managed files change, bootstrap
 flushes a private `.agentic-delivery-bootstrap-transaction.json` containing
-the prior bytes, modes, presence and provenance lock. Ordinary write failures
-attempt automatic restoration; a killed process leaves the journal and blocks
-another apply until explicit recovery. Recovery and rollback preflight every
+the prior bytes, modes, presence and provenance lock. The plan also shows a
+consumer `.gitignore` change: bootstrap appends an exact root-anchored rule for
+the private journal, preserving existing bytes and mode. The same transaction
+restores the prior ignore file on rollback; intervening edits cause a hold.
+Git ignore rules do not protect a journal that is already tracked. At a consumer
+Git checkout root, planning and apply hold if the index contains that journal;
+resolve the tracked state before applying. Recovery and rollback do not depend on
+Git. Review and commit the intended consumer workfile changes
+before invoking the branch starter, which requires a clean `main`.
+Ordinary write failures attempt automatic restoration; a killed process leaves
+the journal and blocks another apply until explicit recovery. Recovery and rollback preflight every
 recorded file and refuse intervening local edits, including permission changes.
 An unchanged repeat apply retains the previous rollback baseline. A successful
 changed apply retains rollback data for that operation; recovery does not undo
@@ -189,10 +213,11 @@ enabled state, and schedule after import.
 
 The draft7 package uses the [Agent Plugins 1.0 manifest](https://agent-plugins.org/schemas/1.0.0/plugin.schema.json).
 Factory provenance resides in `extensions.io.github.agentic-delivery-lab`;
-package name, version and description use standard top-level fields. The current
-publisher validates only its manual-automation subset and rejects undeclared
-fields. The Control Plane release reader retains historical flat metadata
-support. Empty agent, skill and hook scaffolds are retired. Package validation
+package name, version and description use standard top-level fields. The draft
+version 2 projection contains manual automations and four skills with their
+declared supporting resources. The publisher rejects undeclared fields and
+checks resources against the selected producer graph. The Control Plane release
+reader retains historical flat metadata support. Package validation
 does not prove client loading, compatible client versions or release admission;
 those checks remain required before claiming supported installation.
 
@@ -201,11 +226,11 @@ those checks remain required before claiming supported installation.
 The staged capabilities lock uses schema version 2 and the explicit source
 `agentic-delivery-lab/agentic-delivery-agent-customizations`, bound to repository
 ID `1380894656`. Version 1 remains available for immutable historical locks.
-The current draft selects Customizations draft15 and Architecture draft78 from
-the accepted controller draft67 manifest. Their content digests were reproduced
-using each exact pinned source tool, and the native repository IDs were read
-back. Runtime source `98495275481aff381180771da6eba9da95bc7816` remains separate
-from reviewed workflow source `4d7448c0d628bd591d16c57082204391f1faeffd`.
+The current draft selects Customizations 0.2.0 and Architecture 0.1.1 through
+controller draft68. Their content digests were reproduced using each exact
+pinned source tool, and their native repository IDs were read back. Controller
+source `f3b3bf1ab60f62ebafa44c38c7ce56e908900227` remains separate from
+workflow source `68ba4c69ced4a659f0e6af54052200642d376456`.
 This draft does not admit an installation, activate participants or establish
 Copilot publication entitlement.
 

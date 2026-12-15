@@ -31,15 +31,23 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: agentic-delivery-lab/agentic-delivery
-          ref: d81f1d8095802ab06a96555c4f08396545ad05b6
+          ref: cbf920074addeea8e833729f5ded84bcaa30326d
           path: .native-validation/control-plane
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out the candidate controller record fixture
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: agentic-delivery-lab/agentic-delivery
+          ref: 68ba4c69ced4a659f0e6af54052200642d376456
+          path: .native-validation/controller-record
           fetch-depth: 0
           persist-credentials: false
       - name: Check out the pinned Architecture source
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: agentic-delivery-lab/agentic-delivery-architecture
-          ref: 59df514a3a6dc8a75b79b3fc75fe61aae4e6fdf3
+          ref: 039196a4c7c097097b5b92fe2e3203dd178c2266
           path: .native-validation/architecture
           fetch-depth: 0
           persist-credentials: false
@@ -47,7 +55,7 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: agentic-delivery-lab/agentic-delivery-agent-customizations
-          ref: 69beab027d8b28fc082fa6054f4def5ba0146e3c
+          ref: 4ead1fea75312cf96ee0e6bf4eb70df0530ad059
           path: .native-validation/customizations
           fetch-depth: 0
           persist-credentials: false
@@ -55,9 +63,16 @@ jobs:
         run: pnpm --dir .native-validation/control-plane install --frozen-lockfile --ignore-scripts
       - name: Validate distribution contracts
         run: pnpm distribution:check
+        env:
+          AGENTIC_DELIVERY_CONTROL_PLANE_ROOT: ${{ github.workspace }}/.native-validation/controller-record
+          AGENTIC_DELIVERY_VALIDATION_TOOL_ROOT: ${{ github.workspace }}/.native-validation/control-plane
+          AGENTIC_DELIVERY_ARCHITECTURE_ROOT: ${{ github.workspace }}/.native-validation/architecture
+          AGENTIC_DELIVERY_CUSTOMIZATIONS_ROOT: ${{ github.workspace }}/.native-validation/customizations
+          GH_TOKEN: ${{ github.token }}
       - name: Run onboarding tests
         run: pnpm test
         env:
-          BOOTSTRAP_CONTROL_PLANE_ROOT: ${{ github.workspace }}/.native-validation/control-plane
+          BOOTSTRAP_CONTROL_PLANE_ROOT: ${{ github.workspace }}/.native-validation/controller-record
+          BOOTSTRAP_VALIDATION_TOOL_ROOT: ${{ github.workspace }}/.native-validation/control-plane
           BOOTSTRAP_ARCHITECTURE_ROOT: ${{ github.workspace }}/.native-validation/architecture
           BOOTSTRAP_CUSTOMIZATIONS_ROOT: ${{ github.workspace }}/.native-validation/customizations

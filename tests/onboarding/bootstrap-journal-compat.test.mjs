@@ -7,6 +7,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { test } from 'node:test';
 import * as bootstrap from '../../bootstrap/src/bootstrap-projection.mjs';
+import { markSyntheticSourcesVerified } from '../fixtures/synthetic-source-lock.mjs';
 
 const repositoryRoot = path.resolve(import.meta.dirname, '../..');
 const historicalCommit = 'd76e00f51861d8fbae4605a4720192c7de8b659f';
@@ -41,6 +42,7 @@ async function fixture(t) {
     await cp(path.join(repositoryRoot, 'bootstrap/templates'), path.join(source, 'bootstrap/templates'), { recursive: true });
     await cp(path.join(repositoryRoot, 'manifests'), path.join(source, 'manifests'), { recursive: true });
   }
+  await markSyntheticSourcesVerified(sourceB);
   // Execute the actual immutable predecessor implementation, not synthetic
   // journal records. This copies two own-project blobs, never a Git checkout.
   for (const relative of ['bootstrap/src/bootstrap.mjs', 'bootstrap/src/bootstrap-transaction.mjs']) {

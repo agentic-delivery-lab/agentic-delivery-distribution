@@ -5,7 +5,7 @@
   "status": "draft",
   "controlPlane": {
     "repository": "agentic-delivery-lab/agentic-delivery",
-    "commit": "98495275481aff381180771da6eba9da95bc7816",
+    "commit": "f3b3bf1ab60f62ebafa44c38c7ce56e908900227",
     "contracts": {
       "eventEnvelope": 1,
       "lifecycle": "1.0.0",
@@ -14,15 +14,15 @@
   },
   "architecture": {
     "repository": "agentic-delivery-lab/agentic-delivery-architecture",
-    "commit": "59df514a3a6dc8a75b79b3fc75fe61aae4e6fdf3",
-    "contentSha256": "02f150dfd46b8c304f61196ff65d7f8a05adc0cc151402573b10803491ac4550",
+    "commit": "039196a4c7c097097b5b92fe2e3203dd178c2266",
+    "contentSha256": "afac7167f6f9d9a9d21d6a9083dbc22b7c86e7979a02546731ef7de2572dcb18",
     "affectedIdentifiers": [
       "urn:agentic-delivery:architecture:authority"
     ]
   },
   "workflowSource": {
     "repository": "agentic-delivery-lab/agentic-delivery",
-    "commit": "4d7448c0d628bd591d16c57082204391f1faeffd"
+    "commit": "68ba4c69ced4a659f0e6af54052200642d376456"
   },
   "files": [
     {

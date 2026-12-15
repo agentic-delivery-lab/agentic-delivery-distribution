@@ -10,6 +10,18 @@
 
 ### Fixed
 
+- Keep the Linux descendant-lease regression independent of the Node runtime
+  binary size by using a small inert executable for its unused GitHub CLI slot.
+- Source validation now enumerates nested immutable Git blobs, allowing exact
+  checkout verification and Distribution projection reads to cover ordinary
+  repository trees. Ignore the CI-owned `.native-validation/` source checkouts
+  so they do not appear as untracked Distribution input during that check.
+- Bootstrap keeps its private recovery journal out of untracked Git status by
+  planning a narrow `.gitignore` rule and restoring the prior workfile on
+  rollback when it has no intervening edits. A tracked journal holds planning
+  and apply at a Git checkout root.
+- Source checks report a Git command timeout separately from identity or
+  ancestry mismatches, without exposing command details or weakening the hold.
 - Validate coherent released Distribution candidates without promoting draft records.
 - Bind the Dev Container image and Dockerfile to the exact locked image digest.
 - Bootstrap apply now requires explicit native source admission, exact checkout
@@ -33,17 +45,18 @@
 
 ### Changed
 
-- Agent Plugin draft7 uses the standard 1.0 manifest with namespaced factory
-  provenance and only the two real manual automation projections. Retire empty
-  agent, skill and hook placeholders. Validate the publisher's supported subset;
-  client loading and release admission remain unproven.
+- Agent Plugin draft7 retains two manual automation projections and adds four
+  skills with their exact Primitive 0.2.0 resources. The versioned factory
+  inventory binds separate release-manifest and implementation commits. Stock
+  Codex discovered the components in a disposable fixture; installation,
+  consumer-tool execution and release admission remain unproven.
 
-- Draft bundle `0.1.0-draft.26` selects controller draft67 runtime, Architecture
-  draft78 and Customizations draft15 with reproduced source digests and native
-  repository identities. Reviewed workflow source remains separate from runtime
-  source; Agent Plugin draft7 and byte-exact manual automation projections use
-  the same declared graph. Draft25 remains the prior ownership/rollback input;
-  these metadata updates do not grant install or runtime admission.
+- Draft bundle `0.1.0-draft.26` uses the controller draft68 record selecting
+  source `f3b3bf1`, published Architecture 0.1.1 and Primitive 0.2.0. Its
+  workflow source and accepted
+  validation tool remain separate immutable roles. The source graph is checked
+  in CI; draft records do not authorize consumer installation or runtime
+  admission. Draft25 remains the prior ownership/rollback input.
 
 - The draft bundle advances to `0.1.0-draft.24`, pinning Control Plane
   `0.2.0-draft.36` at `0ae64cb2b1560e7a9e73435e954e3be8bc3b2b88`; draft23

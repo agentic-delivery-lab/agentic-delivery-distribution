@@ -8,6 +8,9 @@ import { promisify } from 'node:util';
 const exec = promisify(execFile);
 const SHA = /^[0-9a-f]{40}$/;
 const MAX_BYTES = 4 * 1024 * 1024;
+class SourceCommandTimeout extends Error {
+  constructor() { super('Source Git command timed out.'); }
+}
 const REPOSITORIES = new Map([
   ['agentic-delivery-lab/agentic-delivery', 1358455028],
   ['agentic-delivery-lab/agentic-delivery-architecture', 1380894616],
@@ -24,10 +27,24 @@ export function sourceToolEnvironment(input = process.env) {
 
 export async function sourceGit(root, ...args) {
   const env = sourceToolEnvironment();
-  const result = await exec('git', ['--no-replace-objects', '--no-lazy-fetch', '-c', 'core.fsmonitor=false', '-C', root, ...args], {
-    env, encoding: 'buffer', timeout: 15_000, maxBuffer: MAX_BYTES, windowsHide: true,
-  });
-  return result.stdout;
+  try {
+    const result = await exec('git', ['--no-replace-objects', '--no-lazy-fetch', '-c', 'core.fsmonitor=false', '-C', root, ...args], {
+      env, encoding: 'buffer', timeout: 15_000, maxBuffer: MAX_BYTES, windowsHide: true,
+    });
+    return result.stdout;
+  } catch (error) {
+    // The fixed execFile timeout is the only internal SIGTERM/kill path here.
+    // Preserve a category, never arguments, paths, stderr or environment.
+    if (error.killed === true && error.signal === 'SIGTERM') throw new SourceCommandTimeout();
+    throw error;
+  }
+}
+
+/** List the immutable file blobs under a source commit, including nested paths. */
+export async function sourceTreeEntries(root, commit) {
+  if (!SHA.test(commit ?? '')) throw new Error('Immutable source commit required.');
+  return (await sourceGit(root, 'ls-tree', '-r', '-z', '--full-tree', commit))
+    .toString().split('\0').filter(Boolean);
 }
 
 async function repositoryRoot(root) {
@@ -93,6 +110,7 @@ export async function verifyNativeGitSource({ root, repository, repositoryId, co
     }
     return { repository, repositoryId, commit, tree, observedDefaultHead: head.sha };
   } catch (error) {
+    if (error instanceof SourceCommandTimeout) throw new Error('Native source binding failed: source command timed out.');
     if (/^Native source /.test(error.message)) throw error;
     throw new Error('Native source binding failed: identity, immutable object or accepted ancestry differs.');
   }
@@ -108,7 +126,7 @@ export async function verifySourceCheckout(root, commit) {
       throw new Error('source checkout differs or contains untracked inputs');
     }
     await sourceGit(root, 'diff-index', '--cached', '--quiet', commit, '--');
-    const entries = (await sourceGit(root, 'ls-tree', '-rz', '--full-tree', commit)).toString().split('\0').filter(Boolean);
+    const entries = await sourceTreeEntries(root, commit);
     if (entries.length > 2000) throw new Error('source checkout exceeds the supported file bound');
     let size = 0;
     for (const entry of entries) {
@@ -134,7 +152,8 @@ export async function verifySourceCheckout(root, commit) {
       if (size > 32 * 1024 * 1024 || !actual.equals(expected)) throw new Error('source bytes differ');
     }
     if ((await sourceGit(root, 'rev-parse', 'HEAD')).toString().trim() !== commit) throw new Error('source changed during verification');
-  } catch {
+  } catch (error) {
+    if (error instanceof SourceCommandTimeout) throw new Error('Source checkout verification failed: source command timed out.');
     throw new Error('Source checkout is not the exact supported immutable input.');
   }
 }

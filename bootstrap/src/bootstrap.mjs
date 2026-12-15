@@ -39,6 +39,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         distributionRoot,
         sourceRoots: {
           controlPlaneRoot: process.env.AGENTIC_DELIVERY_CONTROL_PLANE_ROOT,
+          validationToolRoot: process.env.AGENTIC_DELIVERY_VALIDATION_TOOL_ROOT,
           architectureRoot: process.env.AGENTIC_DELIVERY_ARCHITECTURE_ROOT,
           primitivesRoot: process.env.AGENTIC_DELIVERY_CUSTOMIZATIONS_ROOT,
         },
@@ -49,6 +50,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       });
       const conflicts = result.entries.filter((entry) => entry.action === 'conflict').length;
       process.stdout.write(`${result.applied ? 'Applied' : 'Planned'} ${result.entries.length} managed file(s); ${conflicts} conflict(s).\n`);
+      for (const change of result.workfileChanges.filter((entry) => entry.action !== 'unchanged')) {
+        process.stdout.write(`Consumer workfile ${change.target}: ${change.action} private recovery journal ignore rule.\n`);
+      }
     }
   } catch (error) {
     process.stderr.write(`${error.message}\n`);

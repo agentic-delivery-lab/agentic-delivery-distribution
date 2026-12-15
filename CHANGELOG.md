@@ -54,10 +54,9 @@
 - Draft bundle `0.1.0-draft.26` uses the controller draft68 record selecting
   source `f3b3bf1`, published Architecture 0.1.1 and Primitive 0.2.0. Its
   workflow source and accepted
-  validation tool remain separate immutable roles. The earlier candidate at
-  `1d8f16f` passed native source-graph checks; later changes need their own
-  verification. Draft records do not authorize consumer installation or
-  runtime admission. Draft25 remains the prior ownership/rollback input.
+  validation tool remain separate immutable roles. The source graph is checked
+  in CI; draft records do not authorize consumer installation or runtime
+  admission. Draft25 remains the prior ownership/rollback input.
 
 - The draft bundle advances to `0.1.0-draft.24`, pinning Control Plane
   `0.2.0-draft.36` at `0ae64cb2b1560e7a9e73435e954e3be8bc3b2b88`; draft23

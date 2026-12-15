@@ -1,6 +1,7 @@
 // Internal subprocess mechanics only: no source, tool, operation or lease admission.
 // A managed caller must obtain and retain an admitted lease, verify source and
 // toolchain policy, sanitize its own startup environment, and settle descendants.
+// Per-call environment input must match the executor's fixed allowlisted environment.
 // Do not wire into supported execution until effective Git configuration, hooks,
 // source admission and durable recovery are enforced by that managed caller.
 import { spawn } from 'node:child_process';
@@ -26,6 +27,16 @@ function leaseIdentity(fd) {
 
 function sameObservation(left, right) {
   return ['path', 'sha256', 'size', 'mode', 'ownerUid'].every((key) => left[key] === right[key]);
+}
+
+function matchesFixedEnvironment(value, base, githubToken) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const allowed = new Set([...ENVIRONMENT, 'GH_TOKEN']);
+  if (Object.keys(value).some((key) => !allowed.has(key) || typeof value[key] !== 'string')) return false;
+  const expected = { ...base };
+  if (githubToken !== null) expected.GH_TOKEN = githubToken;
+  const keys = new Set([...Object.keys(value), ...Object.keys(expected)]);
+  return [...keys].every((key) => value[key] === expected[key]);
 }
 
 /** Build an execFile-compatible adapter; caller-provided observations are not approval. */
@@ -62,6 +73,9 @@ export async function createLeaseCommandExecutor({ leaseFd, root, tools, environ
         || options.encoding !== 'utf8' || !Number.isSafeInteger(options.timeout) || options.timeout < 1 || options.timeout > MAX_TIMEOUT
         || !Number.isSafeInteger(options.maxBuffer) || options.maxBuffer < 1 || options.maxBuffer > MAX_BYTES
         || (options.windowsHide !== undefined && options.windowsHide !== true)) fail('unsupported child options');
+      if (Object.hasOwn(options, 'env') && !matchesFixedEnvironment(options.env, base, githubToken)) {
+        fail('per-call environment differs from the fixed executor environment');
+      }
       if (leaseIdentity(leaseFd) !== lease || await realpath(root) !== root) fail('workspace or lease changed');
       if (!sameObservation(selected[name], await observeConsumerToolFile(selected[name].path))) fail('tool changed');
       const env = { ...base, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0',

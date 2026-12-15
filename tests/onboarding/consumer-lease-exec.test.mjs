@@ -18,7 +18,7 @@ async function fixture(t) {
   const lease = await open(path.join(root, 'lease'), 'w+', 0o600);
   t.after(() => lease.close());
   execFileSync('/usr/bin/flock', ['--shared', '3'], { stdio: ['ignore', 'ignore', 'ignore', lease.fd] });
-  const probe = `#!${process.execPath}\nimport fs from 'node:fs';\nconst s=fs.fstatSync(3,{bigint:true});\nconsole.log(JSON.stringify({dev:String(s.dev),ino:String(s.ino),token:process.env.GH_TOKEN??null, selector:process.env.GIT_DIR??null}));\n`;
+  const probe = `#!${process.execPath}\nimport fs from 'node:fs';\nconst s=fs.fstatSync(3,{bigint:true});\nconsole.log(JSON.stringify({dev:String(s.dev),ino:String(s.ino),path:process.env.PATH??null,token:process.env.GH_TOKEN??null, selector:process.env.GIT_DIR??null}));\n`;
   const git = path.join(root, 'git-fixture'); const gh = path.join(root, 'gh-fixture');
   await writeFile(git, probe, { mode: 0o755 }); await writeFile(gh, probe, { mode: 0o755 });
   const gitInfo = await observeConsumerToolFile(git); const ghInfo = await observeConsumerToolFile(gh);
@@ -35,6 +35,7 @@ test('forwards the actual lease descriptor and keeps Git free of GitHub credenti
     const result = JSON.parse((await f.executor(name, ['--version'], f.options)).stdout);
     assert.equal(result.dev, String(f.leaseStat.dev)); assert.equal(result.ino, String(f.leaseStat.ino));
     assert.equal(result.selector, null);
+    assert.equal(result.path, '/usr/bin:/bin');
     assert.equal(result.token, name === 'gh' ? 'fixture-only' : null);
   }
 });
@@ -75,8 +76,7 @@ test('times out a child and rejects oversized output without exposing it', async
 test('does not accept a caller env override for the child', async (t) => {
   const f = await fixture(t);
   const options = { ...f.options, env: { PATH: '/untrusted', GH_TOKEN: 'override', GIT_DIR: '/redirect' } };
-  const result = JSON.parse((await f.executor('git', [], options)).stdout);
-  assert.equal(result.token, null); assert.equal(result.selector, null);
+  await assert.rejects(f.executor('git', [], options), /per-call environment differs from the fixed executor environment/i);
 });
 
 test('holds success when the selected tool changes while a child is running', async (t) => {
@@ -115,10 +115,10 @@ test('canonical starter uses the adapter and forwards the lease to its immediate
   const gitTool = path.join(f.root, 'git-wrapper'); const ghTool = path.join(f.root, 'gh-wrapper');
   await writeFile(gitTool, `#!/bin/sh\n${observe}exec /usr/bin/git "$@"\n`, { mode: 0o755 });
   await writeFile(ghTool, `#!/bin/sh\n${observe}case "$*" in *issues/1) printf '%s\n' '{"number":1,"html_url":"https://github.com/example/consumer/issues/1","state":"open"}';; *) printf '%s\n' '{"id":1,"full_name":"example/consumer"}';; esac\n`, { mode: 0o755 });
+  const env = { PATH: '/usr/bin:/bin' };
   const executor = await createLeaseCommandExecutor({ leaseFd: f.lease.fd, root: repo,
     tools: { git: await observeConsumerToolFile(gitTool), gh: await observeConsumerToolFile(ghTool) },
-    environment: { PATH: '/usr/bin:/bin' } });
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_') && !key.startsWith('GH_') && !key.startsWith('GITHUB_')));
+    environment: env });
   const result = await startIssueBranch({ repositoryRoot: repo, repositoryIdentity: { name: 'example/consumer', id: 1 },
     branchType: 'feat', issueNumber: '1', summary: 'lease-adapter', env, execFileImpl: executor });
   assert.equal(result, 'feat/issue-1-lease-adapter');

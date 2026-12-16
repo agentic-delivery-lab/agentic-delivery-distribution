@@ -25,6 +25,19 @@ test('distribution bundle is thin, pinned, and selects the 0.1.0 release candida
   assert.equal(manifest.status, 'released');
 });
 
+test('Codex repository marketplace exposes the portable Agent Plugin package', async () => {
+  const marketplace = JSON.parse(await readFile(path.join(root, '.agents/plugins/marketplace.json'), 'utf8'));
+  const pluginManifest = JSON.parse(await readFile(path.join(root, 'packages/agent-plugin/plugin.json'), 'utf8'));
+  assert.equal(marketplace.name, 'agentic-delivery-distribution');
+  assert.equal(marketplace.plugins.length, 1);
+  assert.equal(marketplace.plugins[0].name, pluginManifest.name);
+  assert.equal(marketplace.plugins[0].source.source, 'local');
+  assert.equal(marketplace.plugins[0].source.path, './packages/agent-plugin');
+  assert.equal(marketplace.plugins[0].policy.installation, 'AVAILABLE');
+  assert.equal(marketplace.plugins[0].policy.authentication, 'ON_INSTALL');
+  assert.equal(marketplace.plugins[0].interface.displayName, 'Agentic Delivery');
+});
+
 test('a verified source lock alone cannot approve an unverified v2 projection', async (t) => {
   const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), 'agentic-distribution-verified-source-lock-'));
   t.after(() => rm(temporaryRoot, { recursive: true, force: true }));

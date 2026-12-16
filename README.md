@@ -221,6 +221,18 @@ reader retains historical flat metadata support. Package validation
 does not prove client loading, compatible client versions or release admission;
 those checks remain required before claiming supported installation.
 
+The repository marketplace at `.agents/plugins/marketplace.json` exposes this
+package to the stock Codex CLI. After publishing the `v0.1.0` tag, install that
+immutable source with:
+
+```text
+codex plugin marketplace add agentic-delivery-lab/agentic-delivery-distribution@v0.1.0
+codex plugin add agentic-delivery@agentic-delivery-distribution
+```
+
+Use the exact published tag for client qualification; adding the default branch
+would follow mutable source.
+
 ## Customizations repository-name migration
 
 The staged capabilities lock uses schema version 2 and the explicit source

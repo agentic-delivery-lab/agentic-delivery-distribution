@@ -18,10 +18,10 @@ before(async () => {
 });
 after(async () => { if (mechanicsRoot) await rm(mechanicsRoot, { recursive: true, force: true }); });
 
-test('distribution bundle is thin, pinned, and selects the 0.1.0 release candidate', async () => {
+test('distribution bundle is thin, pinned, and selects the current release candidate', async () => {
   await assert.rejects(validateDistribution(root), /source admission requires explicit/);
   const manifest = JSON.parse(await readFile(path.join(root, 'manifests/workflow-bundle.json'), 'utf8'));
-  assert.equal(manifest.bundleVersion, '0.1.0');
+  assert.equal(manifest.bundleVersion, '0.1.1');
   assert.equal(manifest.status, 'released');
 });
 

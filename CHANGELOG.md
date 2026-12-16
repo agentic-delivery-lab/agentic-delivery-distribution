@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Prepare Distribution `0.1.1` with the atomic initial-journal recovery fix.
+
 - Prepare the verified Distribution bundle and Agent Plugin projection as the
   `0.1.0` release candidate, including the repository marketplace catalog for
   stock Codex clients. The public release tag and consumer qualification remain

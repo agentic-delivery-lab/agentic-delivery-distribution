@@ -1,7 +1,7 @@
 {
   "$schema": "./workflow-bundle.schema.json",
   "schemaVersion": 1,
-  "bundleVersion": "0.1.0",
+  "bundleVersion": "0.1.1",
   "status": "released",
   "controlPlane": {
     "repository": "agentic-delivery-lab/agentic-delivery",

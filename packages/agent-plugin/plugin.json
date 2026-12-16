@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "agentic-delivery",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Manual delivery automations and pinned skill resources.",
   "extensions": {
     "io.github.agentic-delivery-lab": {

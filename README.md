@@ -30,7 +30,7 @@ Bootstrap is explicit. Planning is local; apply requires native source checks:
 
 ```text
 pnpm bootstrap:plan    # inspect the three managed files; writes nothing
-pnpm bootstrap:apply   # admitted sources only; the current draft graph holds
+pnpm bootstrap:apply   # admitted sources only; client and native identity checks remain required
 pnpm bootstrap:apply -- --force  # overwrite reviewed local conflicts
 pnpm bootstrap:plan -- --update # preview changes against the prior ownership lock
 pnpm bootstrap:apply -- --update # replace/remove only unchanged prior-owned files
@@ -59,8 +59,9 @@ native producer sources, then runs the pinned public graph reader. The
 Distribution candidate itself need not be merged for this quality check;
 passing it does not approve a release or authorize bootstrap writes. An
 uncommitted checkout or an unaccepted controller source holds the check.
-The current draft selects controller source `f3b3bf1ab60f62ebafa44c38c7ce56e908900227`
-and workflow source `68ba4c69ced4a659f0e6af54052200642d376456`. Both were
+The 0.1.0 release candidate selects controller source
+`f3b3bf1ab60f62ebafa44c38c7ce56e908900227` and workflow source
+`68ba4c69ced4a659f0e6af54052200642d376456`. Both were
 observed in the native Control Plane default-branch history after source merge
 `496801510e5aaf6d086d705875cfac399e7ea243`. This does not accept the draft
 controller release or authorize runtime activation.
@@ -80,10 +81,9 @@ Only canonical released Distribution, Architecture and Customizations records
 and released projection records can pass source promotion readiness. The
 controller manifest has no approval-status field: its compatibility is checked
 by the public validator. These checks do not authorize participant activation,
-approve a runtime context or provide independent human approval. The selected
-draft graph remains unadmitted. Successful source validation is not a successful
-installation; actual released-source install/update/recovery/rollback and client
-evidence remain required.
+approve a runtime context or provide independent human approval. Successful
+source validation is not a successful installation; actual released-source
+install/update/recovery/rollback and client evidence remain required.
 
 Writes consume snapshot data from the observed immutable Distribution commit,
 not files reread from a mutable checkout after admission. The existing consumer
@@ -211,9 +211,9 @@ records the source commit and per-file hashes. The templates are manual and
 read-only; VS Code users choose their local workspace, model, permissions,
 enabled state, and schedule after import.
 
-The draft7 package uses the [Agent Plugins 1.0 manifest](https://agent-plugins.org/schemas/1.0.0/plugin.schema.json).
+The 0.1.0 package uses the [Agent Plugins 1.0 manifest](https://agent-plugins.org/schemas/1.0.0/plugin.schema.json).
 Factory provenance resides in `extensions.io.github.agentic-delivery-lab`;
-package name, version and description use standard top-level fields. The draft
+package name, version and description use standard top-level fields. The
 version 2 projection contains manual automations and four skills with their
 declared supporting resources. The publisher rejects undeclared fields and
 checks resources against the selected producer graph. The Control Plane release
@@ -226,13 +226,13 @@ those checks remain required before claiming supported installation.
 The staged capabilities lock uses schema version 2 and the explicit source
 `agentic-delivery-lab/agentic-delivery-agent-customizations`, bound to repository
 ID `1380894656`. Version 1 remains available for immutable historical locks.
-The current draft selects Customizations 0.2.0 and Architecture 0.1.1 through
-controller draft68. Their content digests were reproduced using each exact
-pinned source tool, and their native repository IDs were read back. Controller
-source `f3b3bf1ab60f62ebafa44c38c7ce56e908900227` remains separate from
-workflow source `68ba4c69ced4a659f0e6af54052200642d376456`.
-This draft does not admit an installation, activate participants or establish
-Copilot publication entitlement.
+The 0.1.0 release candidate selects Customizations 0.2.0 and Architecture
+0.1.1 through controller draft68. Their content digests were reproduced using
+each exact pinned source tool, and their native repository IDs were read back.
+Controller source `f3b3bf1ab60f62ebafa44c38c7ce56e908900227` remains separate
+from workflow source `68ba4c69ced4a659f0e6af54052200642d376456`.
+This source promotion does not activate participants or establish Copilot
+publication entitlement.
 
 Agent-projection generation now emits publication lock version 2, with the
 current name and repository ID on the lock and each record. It admits an old
@@ -261,8 +261,7 @@ released candidate requires every inventoried source to be verified; the Dev
 Container image and single-FROM Dockerfile must select the exact locked base
 image and digest. A matching value in a comment or description is insufficient.
 
-This validation does not promote records or approve publication. The current
-records remain draft. Supported bootstrap writes additionally require native
-source binding, canonical producer compatibility/digest validation and released
-producer records. Release approval, actual client/tool-profile qualification and
-consumer install/update/recovery/rollback evidence remain separate requirements.
+This validation does not promote records or publish the GitHub release. The
+candidate's immutable source and producer checks do not prove actual client or
+tool-profile qualification. Consumer install/update/recovery/rollback evidence
+and any required operator publication approval remain separate requirements.

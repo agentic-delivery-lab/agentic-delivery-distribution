@@ -1,7 +1,7 @@
 {
   "$schema": "./capabilities-lock.v2.schema.json",
   "schemaVersion": 2,
-  "status": "draft",
+  "status": "released",
   "primitiveRepository": "agentic-delivery-lab/agentic-delivery-agent-customizations",
   "primitiveRelease": "urn:agentic-delivery:primitive-release:0.2.0",
   "sourceCommit": "4ead1fea75312cf96ee0e6bf4eb70df0530ad059",

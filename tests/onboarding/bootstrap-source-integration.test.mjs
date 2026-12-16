@@ -42,15 +42,14 @@ async function fixture(t, { corruptDigest = false, corruptWorkflow = false, corr
     lock.sources.find(source => source.id === 'distribution-workflow').verified = true;
     await writeFile(filename, JSON.stringify(lock));
   }
-  if (releasedDistribution) {
-    // Synthetic local publication declarations do not approve real producers.
-    for (const relative of ['manifests/workflow-bundle.json', 'manifests/sources.lock.json',
-      'manifests/capabilities.lock.json', 'manifests/automation-projections.lock.json', 'packages/agent-plugin/plugin.json']) {
-      const filename = path.join(distributionRoot, relative);
-      const value = JSON.parse(await readFile(filename, 'utf8'));
-      (relative.endsWith('plugin.json') ? value.extensions['io.github.agentic-delivery-lab'] : value).status = 'released';
-      await writeFile(filename, JSON.stringify(value));
-    }
+  // Synthetic status declarations do not approve real producers. Keep the
+  // fixture lifecycle independent of the checked-in release candidate.
+  for (const relative of ['manifests/workflow-bundle.json', 'manifests/sources.lock.json',
+    'manifests/capabilities.lock.json', 'manifests/automation-projections.lock.json', 'packages/agent-plugin/plugin.json']) {
+    const filename = path.join(distributionRoot, relative);
+    const value = JSON.parse(await readFile(filename, 'utf8'));
+    (relative.endsWith('plugin.json') ? value.extensions['io.github.agentic-delivery-lab'] : value).status = releasedDistribution ? 'released' : 'draft';
+    await writeFile(filename, JSON.stringify(value));
   }
   if (corruptDigest) {
     const filename = path.join(distributionRoot, 'manifests/capabilities.lock.json');

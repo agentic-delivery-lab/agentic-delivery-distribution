@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Prepare the verified Distribution bundle and Agent Plugin projection as the
+  `0.1.0` release candidate. The public release tag and consumer qualification
+  remain separate steps.
+
 ### Removed
 
 - Retire the draft Dev Container Feature scaffold: its installer only checked

@@ -1,7 +1,8 @@
 // Low-level projection/transaction mechanics, not a source-admission boundary.
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { access, lstat, mkdir, open, readFile, realpath, rename, rm } from 'node:fs/promises';
+import { access, lstat, mkdir, mkdtemp, open, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { applyTransaction, JOURNAL_PATH, restoreTransaction, transactionState } from './bootstrap-transaction.mjs';
@@ -104,7 +105,7 @@ async function rejectTrackedJournal(root) {
   if (tracked.length) throw new Error('Consumer recovery journal is tracked; remove it from the index only after review.');
 }
 
-async function protectJournal(root) {
+async function protectJournal(root, restoredIgnore) {
   let metadata;
   for (let current = root; ; current = path.dirname(current)) {
     try { metadata = await lstat(path.join(current, '.git')); }
@@ -122,7 +123,6 @@ async function protectJournal(root) {
     try { await sourceGit(root, 'check-ignore', '--no-index', '--quiet', '--', JOURNAL_PATH); return true; }
     catch (error) { if (error.code === 1) return false; throw error; }
   };
-  if (await ignored()) return;
   const common = (await sourceGit(root, 'rev-parse', '--path-format=absolute', '--git-common-dir')).toString().trim();
   const exclude = (await sourceGit(root, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude')).toString().trim();
   const directory = path.dirname(exclude);
@@ -138,11 +138,29 @@ async function protectJournal(root) {
       throw new Error('Consumer Git exclusion ownership is uncertain.');
     }
     const prior = await handle.readFile();
-    await handle.writeFile(`${prior.length && prior.at(-1) !== 10 ? '\n' : ''}/${JOURNAL_PATH}\n`);
-    await handle.sync();
+    const rule = `/${JOURNAL_PATH}`;
+    if (prior.toString('utf8').trimEnd().split(/\r?\n/u).at(-1) !== rule) {
+      await handle.writeFile(`${prior.length && prior.at(-1) !== 10 ? '\n' : ''}${rule}\n`);
+      await handle.sync();
+    }
   } finally { await handle.close(); }
   await syncDirectory(directory);
   if (!await ignored()) throw new Error('Consumer ignore rules override private journal protection.');
+  if (restoredIgnore && restoredIgnore.includes(0x21)) {
+    // Test the restored root ignore file with Git itself. Its negations can
+    // override info/exclude while the live journal still contains prior bytes.
+    const sandbox = await mkdtemp(path.join(os.tmpdir(), 'agentic-ignore-check-'));
+    try {
+      await sourceGit(sandbox, 'init', '--quiet');
+      await writeFile(path.join(sandbox, '.gitignore'), restoredIgnore, { mode: 0o600 });
+      await writeFile(path.join(sandbox, '.git/info/exclude'), `/${JOURNAL_PATH}\n`, { mode: 0o600 });
+      try { await sourceGit(sandbox, 'check-ignore', '--no-index', '--quiet', '--', JOURNAL_PATH); }
+      catch (error) {
+        if (error.code === 1) throw new Error('Restored consumer ignore rules would expose the private journal; revise those rules before rollback.');
+        throw error;
+      }
+    } finally { await rm(sandbox, { recursive: true, force: true }); }
+  }
 }
 
 function priorOwnershipLock(content) {

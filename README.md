@@ -158,7 +158,8 @@ before invoking the branch starter, which requires a clean `main`.
 Before publishing a journal in a Git checkout, bootstrap preserves and appends
 an exact rule to the local Git `info/exclude` file if needed. This local rule
 remains after rollback, including for linked worktrees that share Git metadata.
-Bootstrap holds if higher-priority ignore rules expose the journal.
+Bootstrap holds if higher-priority ignore rules expose the journal, including
+rules that would be restored by rollback.
 Initial journal staging uses a private directory outside the worktree on the
 same filesystem. Explicit recovery removes a matching staged journal after
 interruption. Incomplete or unverified staging is preserved for inspection.

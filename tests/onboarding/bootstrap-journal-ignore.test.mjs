@@ -68,7 +68,7 @@ test('repeat apply is a no-op and update preserves later consumer rules across r
   const repeat = await applyBootstrap({ distributionRoot: f.bundle, targetRoot: f.consumer });
   assert.equal(repeat.transaction.changed, false);
   assert.deepEqual(await readFile(path.join(f.consumer, '.gitignore')), installed);
-  const edited = Buffer.concat([installed, Buffer.from(`!/${journal}\n# consumer later edit\n`)]);
+  const edited = Buffer.concat([installed, Buffer.from('# consumer later edit\nother/\n')]);
   await writeFile(path.join(f.consumer, '.gitignore'), edited);
   const planned = await applyBootstrap({ distributionRoot: f.bundle, targetRoot: f.consumer, update: true, dryRun: true });
   assert.equal(planned.workfileChanges[0].action, 'append');
@@ -85,6 +85,18 @@ test('oversized ignore workfile holds before mutation', async (t) => {
   await assert.rejects(applyBootstrap({ distributionRoot: f.bundle, targetRoot: f.consumer }), /size bound/i);
   await assert.rejects(lstat(path.join(f.consumer, journal)), { code: 'ENOENT' });
   await assert.rejects(lstat(path.join(f.consumer, 'AGENTS.md')), { code: 'ENOENT' });
+});
+
+test('update holds if a later ignore rule exposes the existing private journal', async (t) => {
+  const f = await fixture(t, null);
+  await applyBootstrap({ distributionRoot: f.bundle, targetRoot: f.consumer });
+  const ignore = path.join(f.consumer, '.gitignore');
+  const edited = Buffer.concat([await readFile(ignore), Buffer.from(`!/${journal}\n`)]);
+  await writeFile(ignore, edited);
+  const before = await readFile(path.join(f.consumer, journal));
+  await assert.rejects(applyBootstrap({ distributionRoot: f.bundle, targetRoot: f.consumer, update: true }), /ignore rules override/);
+  assert.deepEqual(await readFile(ignore), edited);
+  assert.deepEqual(await readFile(path.join(f.consumer, journal)), before);
 });
 
 // The GitHub API responses below are synthetic; Git and the canonical starter are real.

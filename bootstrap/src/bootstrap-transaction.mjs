@@ -341,7 +341,8 @@ export async function restoreTransaction(root, { recovery = false } = {}, io) {
       throw new Error(`Bootstrap recovery found intervening local changes: ${entry.path}`);
     }
   }
-  await io.protectJournal(root);
+  const ignore = data.entries.find((entry) => entry.path === '.gitignore');
+  await io.protectJournal(root, ignore?.before ? Buffer.from(ignore.before.content, 'base64') : undefined);
   data.status = 'restoring';
   await save(root, data, io);
   for (const entry of data.entries) {

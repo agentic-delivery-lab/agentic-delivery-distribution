@@ -171,7 +171,8 @@ test('coherent released fixture passes source admission without writing to a con
   assert.equal(result.graph.status, 'passed');
   assert.ok(result.releaseStatuses.every((status) => status === 'released'));
   assert.equal(result.proof.distributionRelease.commit, result.proof.distribution.commit);
-  assert.equal(result.proof.distributionRelease.tag, 'v0.1.0');
+  const bundle = JSON.parse(await readFile(path.join(f.distributionRoot, 'manifests/workflow-bundle.json'), 'utf8'));
+  assert.equal(result.proof.distributionRelease.tag, `v${bundle.bundleVersion}`);
   assert.deepEqual(await readdir(f.targetRoot), ['unrelated.txt']);
   assert.equal(await readFile(path.join(f.targetRoot, 'unrelated.txt'), 'utf8'), 'Preserve owner bytes.\n');
 });

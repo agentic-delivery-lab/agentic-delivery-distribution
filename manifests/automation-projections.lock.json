@@ -5,7 +5,7 @@
   "canonicalRepository": "agentic-delivery-lab/agentic-delivery",
   "sourceCommit": "f3b3bf1ab60f62ebafa44c38c7ce56e908900227",
   "projectionRepository": "agentic-delivery-lab/agentic-delivery-distribution",
-  "projectionRelease": "urn:agentic-delivery:distribution:0.1.0",
+  "projectionRelease": "urn:agentic-delivery:distribution:0.1.1",
   "templates": [
     {
       "id": "review-delivery-queue",

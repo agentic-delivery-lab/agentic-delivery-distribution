@@ -1,9 +1,10 @@
 // Low-level projection/transaction mechanics, not a source-admission boundary.
 import { createHash, randomUUID } from 'node:crypto';
-import { access, lstat, mkdir, open, readFile, rename, rm } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { access, lstat, mkdir, open, readFile, realpath, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { applyTransaction, JOURNAL_PATH, restoreTransaction, transactionState } from './bootstrap-transaction.mjs';
+import { applyTransaction, JOURNAL_PATH, restoreTransaction, transactionState, withPrivateIgnoreCheck } from './bootstrap-transaction.mjs';
 import { sourceGit } from './bootstrap-native-sources.mjs';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -101,6 +102,73 @@ async function rejectTrackedJournal(root) {
   try { tracked = await sourceGit(root, 'ls-files', '--cached', '-z', '--', `:(literal)${JOURNAL_PATH}`); }
   catch { throw new Error('Consumer Git index cannot be inspected; preserve the recovery journal.'); }
   if (tracked.length) throw new Error('Consumer recovery journal is tracked; remove it from the index only after review.');
+}
+
+async function protectJournal(root, restoredIgnore) {
+  let metadata;
+  for (let current = root; ; current = path.dirname(current)) {
+    try { metadata = await lstat(path.join(current, '.git')); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    if (metadata) {
+      if (current !== root) throw new Error('Bootstrap consumer must be the Git worktree root.');
+      break;
+    }
+    if (path.dirname(current) === current) return;
+  }
+  await rejectTrackedJournal(root);
+  const top = (await sourceGit(root, 'rev-parse', '--show-toplevel')).toString().trim();
+  if (await realpath(top) !== await realpath(root)) throw new Error('Unsupported consumer Git worktree.');
+  const ignored = async () => {
+    for (const ignoreCase of ['false', 'true']) {
+      try { await sourceGit(root, '-c', `core.ignoreCase=${ignoreCase}`, 'check-ignore', '--no-index', '--quiet', '--', JOURNAL_PATH); }
+      catch (error) { if (error.code === 1) return false; throw error; }
+    }
+    return true;
+  };
+  const common = (await sourceGit(root, 'rev-parse', '--path-format=absolute', '--git-common-dir')).toString().trim();
+  const exclude = (await sourceGit(root, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude')).toString().trim();
+  const directory = path.dirname(exclude);
+  const expectedDirectory = path.join(await realpath(common), 'info');
+  if (path.resolve(directory) !== expectedDirectory || path.basename(exclude) !== 'exclude') {
+    throw new Error('Unsupported consumer Git exclusion path.');
+  }
+  try { await mkdir(directory, { mode: 0o700 }); await syncDirectory(path.dirname(directory)); }
+  catch (error) { if (error.code !== 'EEXIST') throw error; }
+  const directoryInfo = await lstat(directory);
+  if (!directoryInfo.isDirectory() || directoryInfo.uid !== process.getuid() || await realpath(directory) !== expectedDirectory) {
+    throw new Error('Consumer Git exclusion directory ownership is uncertain.');
+  }
+  // This local Git exclusion protects the journal before the managed
+  // .gitignore is installed. Preserve existing rules and retain the exclusion.
+  const handle = await open(exclude, constants.O_CREAT | constants.O_APPEND | constants.O_RDWR | constants.O_NOFOLLOW, 0o600);
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.uid !== process.getuid() || info.nlink !== 1 || info.size > 1024 * 1024) {
+      throw new Error('Consumer Git exclusion ownership is uncertain.');
+    }
+    const prior = await handle.readFile();
+    const rule = `/${JOURNAL_PATH}`;
+    if (prior.toString('utf8').trimEnd().split(/\r?\n/u).at(-1) !== rule) {
+      await handle.writeFile(`${prior.length && prior.at(-1) !== 10 ? '\n' : ''}${rule}\n`);
+      await handle.sync();
+    }
+  } finally { await handle.close(); }
+  await syncDirectory(directory);
+  if (!await ignored()) throw new Error('Consumer ignore rules override private journal protection.');
+  if (restoredIgnore && restoredIgnore.includes(0x21)) {
+    // Test the restored root ignore file with Git itself. Its negations can
+    // override info/exclude while the live journal still contains prior bytes.
+    const gitDirectory = (await sourceGit(root, 'rev-parse', '--absolute-git-dir')).toString().trim();
+    await withPrivateIgnoreCheck(root, restoredIgnore, async (sandbox) => {
+      for (const ignoreCase of ['false', 'true']) {
+        try { await sourceGit(sandbox, `--git-dir=${gitDirectory}`, `--work-tree=${sandbox}`, '-c', `core.ignoreCase=${ignoreCase}`, 'check-ignore', '--no-index', '--quiet', '--', JOURNAL_PATH); }
+        catch (error) {
+          if (error.code === 1) throw new Error('Restored consumer ignore rules would expose the private journal; revise those rules before rollback.');
+          throw error;
+        }
+      }
+    });
+  }
 }
 
 function priorOwnershipLock(content) {
@@ -373,7 +441,7 @@ export async function applyBootstrap({ distributionRoot = repositoryRoot, target
   return { ...plan, lock, lockPath, transaction, applied: true };
 }
 
-const transactionIo = { resolveFilePath, atomicWrite, syncDirectory };
+const transactionIo = { resolveFilePath, atomicWrite, syncDirectory, protectJournal };
 
 export async function rollbackBootstrap({ targetRoot = process.cwd() } = {}) {
   return restoreTransaction(path.resolve(targetRoot), { recovery: false }, transactionIo);

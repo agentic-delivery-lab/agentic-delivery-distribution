@@ -307,3 +307,172 @@ test(`SIGKILL during ${operation} at ${pause} preserves recoverable or completed
   }
 });
 }
+
+for (const beforeLink of [true, false]) test(`interruption ${beforeLink ? 'before' : 'after'} initial journal publication keeps staging outside Git`, {
+  skip: process.platform === 'win32' ? 'This fixture requires POSIX SIGKILL semantics' : false,
+  timeout: 20_000,
+}, async (t) => {
+  const state = await fixture(t);
+  await promisify(execFile)('git', ['init', '--quiet', state.targetRoot]);
+  const withoutGit = (tree) => Object.fromEntries(Object.entries(tree).filter(([name]) => name !== '.git' && !name.startsWith('.git/')));
+  const original = withoutGit(await snapshot(state.targetRoot));
+  const moduleUrl = pathToFileURL(path.join(repositoryRoot, 'bootstrap/src/bootstrap-projection.mjs')).href;
+  const preload = path.join(repositoryRoot, 'tests/fixtures/bootstrap-pause-after-journal-link.mjs');
+  const child = spawn(process.execPath, ['--import', preload, '--input-type=module', '-e',
+    `const b = await import(${JSON.stringify(moduleUrl)}); await b.applyBootstrap(${JSON.stringify({ distributionRoot, targetRoot: state.targetRoot, force: true })});`], {
+    env: { ...process.env, BOOTSTRAP_TEST_JOURNAL_TARGET: path.join(state.targetRoot, journalRelative),
+      BOOTSTRAP_TEST_JOURNAL_BEFORE_LINK: beforeLink ? '1' : '0', TMPDIR: path.dirname(state.targetRoot) },
+    stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+  });
+  const exited = new Promise((resolve) => child.once('exit', (code, signal) => resolve({ code, signal })));
+  try {
+    const source = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Initial journal link was not observed')), 8_000);
+      child.once('message', (message) => {
+        clearTimeout(timer);
+        message?.event === (beforeLink ? 'initial-journal-staged' : 'initial-journal-linked')
+          ? resolve(message.source) : reject(new Error('Unexpected event'));
+      });
+      child.once('exit', () => { clearTimeout(timer); reject(new Error('Child exited before initial journal publication')); });
+    });
+    const directory = path.dirname(source);
+    assert.equal(path.dirname(directory), await import('node:fs/promises').then((fs) => fs.realpath('/tmp')));
+    assert.ok(path.basename(directory).startsWith('agentic-bootstrap-journal-'));
+    assert.equal((await lstat(directory)).mode & 0o077, 0);
+    const { stdout } = await promisify(execFile)('git', ['-C', state.targetRoot, 'ls-files', '--others', '--exclude-standard']);
+    assert.ok(!stdout.includes('agentic-bootstrap-journal-'));
+    assert.ok(!stdout.includes(journalRelative));
+    await promisify(execFile)('git', ['-C', state.targetRoot, 'check-ignore', '--no-index', '--quiet', '--', journalRelative]);
+    assert.ok(!source.startsWith(`${state.targetRoot}/`));
+    child.kill('SIGKILL');
+    assert.equal((await exited).signal, 'SIGKILL');
+    await requiredApi('recoverBootstrap')({ targetRoot: state.targetRoot });
+    await assertAbsent(directory);
+    assert.deepEqual(withoutGit(await snapshot(state.targetRoot)), original);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    await exited;
+  }
+});
+
+test('unpublished staging is preserved and blocks a new transaction', async (t) => {
+  const state = await fixture(t);
+  const staging = path.join(state.targetRoot, `${journalRelative}.initial-12345678-1234-4234-8234-123456789012`);
+  await writeFile(staging, 'Unverified partial data', { mode: 0o600 });
+  const before = await snapshot(state.targetRoot);
+  await assert.rejects(bootstrap.applyBootstrap({ distributionRoot, targetRoot: state.targetRoot, force: true }), /Unpublished bootstrap journal staging/);
+  await assert.rejects(requiredApi('recoverBootstrap')({ targetRoot: state.targetRoot }), /Unpublished bootstrap journal staging/);
+  assert.deepEqual(await snapshot(state.targetRoot), before);
+});
+
+test('consumer ignore rules cannot expose a private journal', async (t) => {
+  const state = await fixture(t);
+  const git = (...args) => promisify(execFile)('git', ['-C', state.targetRoot, ...args]);
+  await git('init', '--quiet');
+  const exclude = path.join(state.targetRoot, '.git/info/exclude');
+  const prior = Buffer.from('# Existing local rules\n/local-only');
+  await writeFile(exclude, prior);
+  await writeFile(path.join(state.targetRoot, '.gitignore'), `!/${journalRelative}\n`);
+  await assert.rejects(bootstrap.applyBootstrap({ distributionRoot, targetRoot: state.targetRoot, force: true }), /ignore rules override/);
+  await assertAbsent(path.join(state.targetRoot, journalRelative));
+  assert.ok((await readFile(exclude)).subarray(0, prior.length).equals(prior));
+  assert.deepEqual(await readFile(path.join(state.targetRoot, 'AGENTS.md')), originalAgents);
+});
+
+test('a later Git checkout protects an existing recovery journal on apply', async (t) => {
+  const state = await fixture(t);
+  await bootstrap.applyBootstrap({ distributionRoot, targetRoot: state.targetRoot, force: true });
+  await promisify(execFile)('git', ['init', '--quiet', state.targetRoot]);
+  await rm(path.join(state.targetRoot, '.gitignore'));
+  await bootstrap.applyBootstrap({ distributionRoot, targetRoot: state.targetRoot, force: true });
+  await promisify(execFile)('git', ['-C', state.targetRoot, 'check-ignore', '--no-index', '--quiet', '--', journalRelative]);
+  const exclude = await readFile(path.join(state.targetRoot, '.git/info/exclude'), 'utf8');
+  assert.ok(exclude.includes(`/${journalRelative}`));
+});
+
+for (const ignoreCase of [false, true]) test(`rollback holds when restored ignore rules expose the journal (ignoreCase=${ignoreCase})`, async (t) => {
+  const state = await fixture(t);
+  const ignore = path.join(state.targetRoot, '.gitignore');
+  await writeFile(ignore, `!/${ignoreCase ? journalRelative.toUpperCase() : journalRelative}\n`);
+  await bootstrap.applyBootstrap({ distributionRoot, targetRoot: state.targetRoot, force: true });
+  await promisify(execFile)('git', ['init', '--quiet', state.targetRoot]);
+  if (ignoreCase) await promisify(execFile)('git', ['-C', state.targetRoot, 'config', 'core.ignoreCase', 'true']);
+  const before = await snapshot(state.targetRoot);
+  await assert.rejects(requiredApi('rollbackBootstrap')({ targetRoot: state.targetRoot }), /Restored consumer ignore rules/);
+  const after = await snapshot(state.targetRoot);
+  const withoutGit = (tree) => Object.fromEntries(Object.entries(tree).filter(([name]) => name !== '.git' && !name.startsWith('.git/')));
+  assert.deepEqual(withoutGit(after), withoutGit(before));
+});
+
+test('interrupted rollback protects the journal after restoring the prior ignore file', {
+  skip: process.platform === 'win32' ? 'This fixture requires POSIX SIGKILL semantics' : false,
+  timeout: 20_000,
+}, async (t) => {
+  const state = await fixture(t);
+  const ignore = path.join(state.targetRoot, '.gitignore');
+  const original = Buffer.from('/local-only\n');
+  await writeFile(ignore, original);
+  await bootstrap.applyBootstrap({ distributionRoot, targetRoot: state.targetRoot, force: true });
+  await promisify(execFile)('git', ['init', '--quiet', state.targetRoot]);
+  const moduleUrl = pathToFileURL(path.join(repositoryRoot, 'bootstrap/src/bootstrap-projection.mjs')).href;
+  const preload = path.join(repositoryRoot, 'tests/fixtures/bootstrap-pause-after-rename.mjs');
+  const child = spawn(process.execPath, ['--import', preload, '--input-type=module', '-e',
+    `const b = await import(${JSON.stringify(moduleUrl)}); await b.rollbackBootstrap(${JSON.stringify({ targetRoot: state.targetRoot })});`], {
+    env: { ...process.env, BOOTSTRAP_TEST_RENAME_TARGET: ignore }, stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+  });
+  const exited = new Promise((resolve) => child.once('exit', (code, signal) => resolve({ code, signal })));
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Ignore restoration was not observed')), 8_000);
+      child.once('message', (message) => { clearTimeout(timer); message?.event === 'managed-file-renamed' ? resolve() : reject(new Error('Unexpected event')); });
+      child.once('exit', () => { clearTimeout(timer); reject(new Error('Child exited before ignore restoration')); });
+    });
+    child.kill('SIGKILL');
+    assert.equal((await exited).signal, 'SIGKILL');
+    assert.deepEqual(await readFile(ignore), original);
+    await promisify(execFile)('git', ['-C', state.targetRoot, 'check-ignore', '--no-index', '--quiet', '--', journalRelative]);
+    await requiredApi('recoverBootstrap')({ targetRoot: state.targetRoot });
+    assert.deepEqual(await readFile(ignore), original);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    await exited;
+  }
+});
+
+test('interrupted ignore verification leaves no staging inside the consumer', {
+  skip: process.platform === 'win32' ? 'This fixture requires POSIX SIGKILL semantics' : false,
+  timeout: 20_000,
+}, async (t) => {
+  const state = await fixture(t);
+  const ignore = path.join(state.targetRoot, '.gitignore');
+  await writeFile(ignore, '!/unrelated-file\n');
+  await bootstrap.applyBootstrap({ distributionRoot, targetRoot: state.targetRoot, force: true });
+  await promisify(execFile)('git', ['init', '--quiet', state.targetRoot]);
+  const moduleUrl = pathToFileURL(path.join(repositoryRoot, 'bootstrap/src/bootstrap-projection.mjs')).href;
+  const preload = path.join(repositoryRoot, 'tests/fixtures/bootstrap-pause-after-journal-link.mjs');
+  const child = spawn(process.execPath, ['--import', preload, '--input-type=module', '-e',
+    `const b = await import(${JSON.stringify(moduleUrl)}); await b.rollbackBootstrap(${JSON.stringify({ targetRoot: state.targetRoot })});`], {
+    env: { ...process.env, TMPDIR: state.targetRoot, BOOTSTRAP_TEST_PAUSE_IGNORE_CHECK: '1',
+      BOOTSTRAP_TEST_JOURNAL_TARGET: path.join(state.targetRoot, journalRelative) },
+    stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+  });
+  const exited = new Promise((resolve) => child.once('exit', (code, signal) => resolve({ code, signal })));
+  try {
+    const source = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Ignore check was not observed')), 8_000);
+      child.once('message', (message) => { clearTimeout(timer); message?.event === 'ignore-check-written' ? resolve(message.source) : reject(new Error('Unexpected event')); });
+      child.once('exit', () => { clearTimeout(timer); reject(new Error('Child exited before ignore check')); });
+    });
+    const directory = path.dirname(path.dirname(source));
+    assert.ok(!source.startsWith(`${state.targetRoot}/`));
+    child.kill('SIGKILL');
+    assert.equal((await exited).signal, 'SIGKILL');
+    await assert.rejects(requiredApi('recoverBootstrap')({ targetRoot: state.targetRoot }), /committed/);
+    await assertAbsent(directory);
+    await requiredApi('rollbackBootstrap')({ targetRoot: state.targetRoot });
+    assert.equal(await readFile(ignore, 'utf8'), '!/unrelated-file\n');
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    await exited;
+  }
+});

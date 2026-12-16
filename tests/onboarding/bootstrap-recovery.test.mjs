@@ -390,12 +390,13 @@ test('a later Git checkout protects an existing recovery journal on apply', asyn
   assert.ok(exclude.includes(`/${journalRelative}`));
 });
 
-test('rollback holds when the restored ignore file would expose the journal', async (t) => {
+for (const ignoreCase of [false, true]) test(`rollback holds when restored ignore rules expose the journal (ignoreCase=${ignoreCase})`, async (t) => {
   const state = await fixture(t);
   const ignore = path.join(state.targetRoot, '.gitignore');
-  await writeFile(ignore, `!/${journalRelative}\n`);
+  await writeFile(ignore, `!/${ignoreCase ? journalRelative.toUpperCase() : journalRelative}\n`);
   await bootstrap.applyBootstrap({ distributionRoot, targetRoot: state.targetRoot, force: true });
   await promisify(execFile)('git', ['init', '--quiet', state.targetRoot]);
+  if (ignoreCase) await promisify(execFile)('git', ['-C', state.targetRoot, 'config', 'core.ignoreCase', 'true']);
   const before = await snapshot(state.targetRoot);
   await assert.rejects(requiredApi('rollbackBootstrap')({ targetRoot: state.targetRoot }), /Restored consumer ignore rules/);
   const after = await snapshot(state.targetRoot);
@@ -432,6 +433,44 @@ test('interrupted rollback protects the journal after restoring the prior ignore
     await promisify(execFile)('git', ['-C', state.targetRoot, 'check-ignore', '--no-index', '--quiet', '--', journalRelative]);
     await requiredApi('recoverBootstrap')({ targetRoot: state.targetRoot });
     assert.deepEqual(await readFile(ignore), original);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    await exited;
+  }
+});
+
+test('interrupted ignore verification leaves no staging inside the consumer', {
+  skip: process.platform === 'win32' ? 'This fixture requires POSIX SIGKILL semantics' : false,
+  timeout: 20_000,
+}, async (t) => {
+  const state = await fixture(t);
+  const ignore = path.join(state.targetRoot, '.gitignore');
+  await writeFile(ignore, '!/unrelated-file\n');
+  await bootstrap.applyBootstrap({ distributionRoot, targetRoot: state.targetRoot, force: true });
+  await promisify(execFile)('git', ['init', '--quiet', state.targetRoot]);
+  const moduleUrl = pathToFileURL(path.join(repositoryRoot, 'bootstrap/src/bootstrap-projection.mjs')).href;
+  const preload = path.join(repositoryRoot, 'tests/fixtures/bootstrap-pause-after-journal-link.mjs');
+  const child = spawn(process.execPath, ['--import', preload, '--input-type=module', '-e',
+    `const b = await import(${JSON.stringify(moduleUrl)}); await b.rollbackBootstrap(${JSON.stringify({ targetRoot: state.targetRoot })});`], {
+    env: { ...process.env, TMPDIR: state.targetRoot, BOOTSTRAP_TEST_PAUSE_IGNORE_CHECK: '1',
+      BOOTSTRAP_TEST_JOURNAL_TARGET: path.join(state.targetRoot, journalRelative) },
+    stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+  });
+  const exited = new Promise((resolve) => child.once('exit', (code, signal) => resolve({ code, signal })));
+  try {
+    const source = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Ignore check was not observed')), 8_000);
+      child.once('message', (message) => { clearTimeout(timer); message?.event === 'ignore-check-written' ? resolve(message.source) : reject(new Error('Unexpected event')); });
+      child.once('exit', () => { clearTimeout(timer); reject(new Error('Child exited before ignore check')); });
+    });
+    const directory = path.dirname(path.dirname(source));
+    assert.ok(!source.startsWith(`${state.targetRoot}/`));
+    child.kill('SIGKILL');
+    assert.equal((await exited).signal, 'SIGKILL');
+    await assert.rejects(requiredApi('recoverBootstrap')({ targetRoot: state.targetRoot }), /committed/);
+    await assertAbsent(directory);
+    await requiredApi('rollbackBootstrap')({ targetRoot: state.targetRoot });
+    assert.equal(await readFile(ignore, 'utf8'), '!/unrelated-file\n');
   } finally {
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
     await exited;

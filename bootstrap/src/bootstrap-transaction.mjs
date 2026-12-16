@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { link, lstat, mkdir, open, readdir, readFile, realpath, rm, rmdir, stat, statfs } from 'node:fs/promises';
+import { link, lstat, mkdir, open, readdir, readFile, realpath, rm, rmdir, stat, statfs, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 // The existing consumer root survives restoration. A journal inside a newly
@@ -200,7 +200,25 @@ async function privateStage(root) {
   throw new Error('Private bootstrap journal staging on the consumer filesystem is unavailable.');
 }
 
-async function recoverPrivateStages(root) {
+export async function withPrivateIgnoreCheck(root, bytes, check) {
+  const directory = await privateStage(root);
+  const staged = path.join(directory, 'journal');
+  const sandbox = path.join(directory, 'ignore-check');
+  const ignore = path.join(sandbox, '.gitignore');
+  try {
+    await link(path.join(root, JOURNAL_PATH), staged);
+    await mkdir(sandbox, { mode: 0o700 });
+    await writeFile(ignore, bytes, { mode: 0o600, flag: 'wx' });
+    return await check(sandbox);
+  } finally {
+    await rm(ignore, { force: true });
+    await rmdir(sandbox).catch((error) => { if (error.code !== 'ENOENT') throw error; });
+    await rm(staged, { force: true });
+    await rmdir(directory);
+  }
+}
+
+async function recoverPrivateStages(root, data) {
   const live = await lstat(path.join(root, JOURNAL_PATH), { bigint: true }).catch((error) => {
     if (error.code === 'ENOENT') return null;
     throw error;
@@ -214,7 +232,9 @@ async function recoverPrivateStages(root) {
     }
     const names = await readdir(directory);
     if (!names.length) { await rmdir(directory); continue; }
-    if (names.length !== 1 || names[0] !== 'journal') throw new Error('Unexpected private bootstrap staging contents.');
+    if (!names.includes('journal') || names.some((name) => !['journal', 'ignore-check'].includes(name))) {
+      throw new Error('Unexpected private bootstrap staging contents.');
+    }
     const staged = path.join(directory, 'journal');
     const file = await lstat(staged, { bigint: true });
     if (!file.isFile() || file.uid !== BigInt(process.getuid()) || (file.mode & 0o077n)) {
@@ -234,6 +254,30 @@ async function recoverPrivateStages(root) {
         || JSON.stringify(record.payload.rootIdentity) !== JSON.stringify(await rootIdentity(root))) {
         throw new Error('Unverified private bootstrap staging; preserve it for inspection.');
       }
+    }
+    if (names.includes('ignore-check')) {
+      const sandbox = path.join(directory, 'ignore-check');
+      const info = await lstat(sandbox);
+      if (!live || !data || !info.isDirectory() || info.uid !== process.getuid() || (info.mode & 0o077)) {
+        throw new Error('Private ignore-check ownership is uncertain.');
+      }
+      const contents = await readdir(sandbox);
+      if (contents.some((name) => name !== '.gitignore')) throw new Error('Unexpected private ignore-check contents.');
+      if (contents.length) {
+        const ignore = path.join(sandbox, '.gitignore');
+        const info = await lstat(ignore);
+        const before = data.entries.find((entry) => entry.path === '.gitignore')?.before;
+        const expected = before ? Buffer.from(before.content, 'base64') : null;
+        if (!info.isFile() || info.uid !== process.getuid() || (info.mode & 0o077) || !expected) {
+          throw new Error('Private ignore-check file ownership is uncertain.');
+        }
+        const actual = await readFile(ignore);
+        if (actual.length > expected.length || !expected.subarray(0, actual.length).equals(actual)) {
+          throw new Error('Private ignore-check content is uncertain.');
+        }
+        await rm(ignore);
+      }
+      await rmdir(sandbox);
     }
     await rm(staged);
     await rmdir(directory);
@@ -307,7 +351,7 @@ async function ownedTemporary(root, record, io) {
 
 export async function restoreTransaction(root, { recovery = false } = {}, io) {
   const data = await transactionState(root, io);
-  if (recovery) await recoverPrivateStages(root);
+  if (recovery) await recoverPrivateStages(root, data);
   if (data === null) {
     if (recovery) return { restored: false };
     throw new Error('No bootstrap rollback journal exists.');

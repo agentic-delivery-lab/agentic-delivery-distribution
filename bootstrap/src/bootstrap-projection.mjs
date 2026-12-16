@@ -1,11 +1,10 @@
 // Low-level projection/transaction mechanics, not a source-admission boundary.
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { access, lstat, mkdir, mkdtemp, open, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { access, lstat, mkdir, open, readFile, realpath, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { applyTransaction, JOURNAL_PATH, restoreTransaction, transactionState } from './bootstrap-transaction.mjs';
+import { applyTransaction, JOURNAL_PATH, restoreTransaction, transactionState, withPrivateIgnoreCheck } from './bootstrap-transaction.mjs';
 import { sourceGit } from './bootstrap-native-sources.mjs';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -120,8 +119,11 @@ async function protectJournal(root, restoredIgnore) {
   const top = (await sourceGit(root, 'rev-parse', '--show-toplevel')).toString().trim();
   if (await realpath(top) !== await realpath(root)) throw new Error('Unsupported consumer Git worktree.');
   const ignored = async () => {
-    try { await sourceGit(root, 'check-ignore', '--no-index', '--quiet', '--', JOURNAL_PATH); return true; }
-    catch (error) { if (error.code === 1) return false; throw error; }
+    for (const ignoreCase of ['false', 'true']) {
+      try { await sourceGit(root, '-c', `core.ignoreCase=${ignoreCase}`, 'check-ignore', '--no-index', '--quiet', '--', JOURNAL_PATH); }
+      catch (error) { if (error.code === 1) return false; throw error; }
+    }
+    return true;
   };
   const common = (await sourceGit(root, 'rev-parse', '--path-format=absolute', '--git-common-dir')).toString().trim();
   const exclude = (await sourceGit(root, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude')).toString().trim();
@@ -149,17 +151,16 @@ async function protectJournal(root, restoredIgnore) {
   if (restoredIgnore && restoredIgnore.includes(0x21)) {
     // Test the restored root ignore file with Git itself. Its negations can
     // override info/exclude while the live journal still contains prior bytes.
-    const sandbox = await mkdtemp(path.join(os.tmpdir(), 'agentic-ignore-check-'));
-    try {
-      await sourceGit(sandbox, 'init', '--quiet');
-      await writeFile(path.join(sandbox, '.gitignore'), restoredIgnore, { mode: 0o600 });
-      await writeFile(path.join(sandbox, '.git/info/exclude'), `/${JOURNAL_PATH}\n`, { mode: 0o600 });
-      try { await sourceGit(sandbox, 'check-ignore', '--no-index', '--quiet', '--', JOURNAL_PATH); }
-      catch (error) {
-        if (error.code === 1) throw new Error('Restored consumer ignore rules would expose the private journal; revise those rules before rollback.');
-        throw error;
+    const gitDirectory = (await sourceGit(root, 'rev-parse', '--absolute-git-dir')).toString().trim();
+    await withPrivateIgnoreCheck(root, restoredIgnore, async (sandbox) => {
+      for (const ignoreCase of ['false', 'true']) {
+        try { await sourceGit(sandbox, `--git-dir=${gitDirectory}`, `--work-tree=${sandbox}`, '-c', `core.ignoreCase=${ignoreCase}`, 'check-ignore', '--no-index', '--quiet', '--', JOURNAL_PATH); }
+        catch (error) {
+          if (error.code === 1) throw new Error('Restored consumer ignore rules would expose the private journal; revise those rules before rollback.');
+          throw error;
+        }
       }
-    } finally { await rm(sandbox, { recursive: true, force: true }); }
+    });
   }
 }
 

@@ -53,6 +53,16 @@ test('bootstrap creates a missing ignore file and rollback restores its absence'
   await assert.rejects(lstat(path.join(f.consumer, '.gitignore')), { code: 'ENOENT' });
 });
 
+test('bootstrap creates a missing Git info directory safely', async (t) => {
+  const f = await fixture(t, null);
+  await rm(path.join(f.consumer, '.git'), { recursive: true });
+  await run('git', ['init', '-q', '--template=', f.consumer]);
+  await assert.rejects(lstat(path.join(f.consumer, '.git/info')), { code: 'ENOENT' });
+  await applyBootstrap({ distributionRoot: f.bundle, targetRoot: f.consumer });
+  assert.equal((await run('git', ['-C', f.consumer, 'check-ignore', '--no-index', journal])).stdout.trim(), journal);
+  await rollbackBootstrap({ targetRoot: f.consumer });
+});
+
 test('bootstrap refuses a symlinked consumer ignore file before writes', async (t) => {
   const f = await fixture(t, null);
   await symlink('elsewhere', path.join(f.consumer, '.gitignore'));

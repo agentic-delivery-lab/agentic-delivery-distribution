@@ -128,8 +128,15 @@ async function protectJournal(root, restoredIgnore) {
   const common = (await sourceGit(root, 'rev-parse', '--path-format=absolute', '--git-common-dir')).toString().trim();
   const exclude = (await sourceGit(root, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude')).toString().trim();
   const directory = path.dirname(exclude);
-  if (await realpath(directory) !== path.join(await realpath(common), 'info') || path.basename(exclude) !== 'exclude') {
+  const expectedDirectory = path.join(await realpath(common), 'info');
+  if (path.resolve(directory) !== expectedDirectory || path.basename(exclude) !== 'exclude') {
     throw new Error('Unsupported consumer Git exclusion path.');
+  }
+  try { await mkdir(directory, { mode: 0o700 }); await syncDirectory(path.dirname(directory)); }
+  catch (error) { if (error.code !== 'EEXIST') throw error; }
+  const directoryInfo = await lstat(directory);
+  if (!directoryInfo.isDirectory() || directoryInfo.uid !== process.getuid() || await realpath(directory) !== expectedDirectory) {
+    throw new Error('Consumer Git exclusion directory ownership is uncertain.');
   }
   // This local Git exclusion protects the journal before the managed
   // .gitignore is installed. Preserve existing rules and retain the exclusion.

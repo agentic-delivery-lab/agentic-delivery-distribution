@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import { applyBootstrap } from '../../bootstrap/src/bootstrap.mjs';
-import { validateBootstrapSources, VALIDATION_SOURCE_COMMIT } from '../../bootstrap/src/bootstrap-admission.mjs';
+import { admitBootstrapSources, validateBootstrapSources, VALIDATION_SOURCE_COMMIT } from '../../bootstrap/src/bootstrap-admission.mjs';
 import { validateDistribution } from '../../tools/validate-distribution.mjs';
 
 const exec = promisify(execFile);
@@ -42,15 +42,17 @@ async function fixture(t, { corruptDigest = false, corruptWorkflow = false, corr
     lock.sources.find(source => source.id === 'distribution-workflow').verified = true;
     await writeFile(filename, JSON.stringify(lock));
   }
-  if (releasedDistribution) {
-    // Synthetic local publication declarations do not approve real producers.
-    for (const relative of ['manifests/workflow-bundle.json', 'manifests/sources.lock.json',
-      'manifests/capabilities.lock.json', 'manifests/automation-projections.lock.json', 'packages/agent-plugin/plugin.json']) {
-      const filename = path.join(distributionRoot, relative);
-      const value = JSON.parse(await readFile(filename, 'utf8'));
-      (relative.endsWith('plugin.json') ? value.extensions['io.github.agentic-delivery-lab'] : value).status = 'released';
-      await writeFile(filename, JSON.stringify(value));
-    }
+  // Synthetic status declarations do not approve real producers. Keep the
+  // fixture lifecycle independent of the checked-in release candidate.
+  for (const relative of ['manifests/workflow-bundle.json', 'manifests/sources.lock.json',
+    'manifests/capabilities.lock.json', 'manifests/automation-projections.lock.json', 'packages/agent-plugin/plugin.json']) {
+    const filename = path.join(distributionRoot, relative);
+    const value = JSON.parse(await readFile(filename, 'utf8'));
+    const record = relative.endsWith('plugin.json')
+      ? value.extensions['io.github.agentic-delivery-lab']
+      : value;
+    record.status = releasedDistribution ? 'released' : 'draft';
+    await writeFile(filename, JSON.stringify(value));
   }
   if (corruptDigest) {
     const filename = path.join(distributionRoot, 'manifests/capabilities.lock.json');
@@ -85,6 +87,15 @@ async function fixture(t, { corruptDigest = false, corruptWorkflow = false, corr
     const parts = parsed.pathname.split('/'); const repository = parts.slice(2, 4).join('/');
     const [id, directory] = repositories[repository];
     if (parts.length === 4) return Response.json({ id: faults.repositoryId ?? id, full_name: repository, default_branch: 'main' });
+    if (repository === 'agentic-delivery-lab/agentic-delivery-distribution' && parts[4] === 'releases') {
+      assert.equal(parts[5], 'tags');
+      if (faults.missingRelease) return new Response('{}', { status: 404 });
+      return Response.json({ id: 42, tag_name: parts[6], draft: false, prerelease: false, published_at: '2026-01-01T00:00:00Z' });
+    }
+    if (repository === 'agentic-delivery-lab/agentic-delivery-distribution' && parts[4] === 'git') {
+      assert.equal(parts[5], 'ref'); assert.equal(parts[6], 'tags');
+      return Response.json({ ref: `refs/tags/${parts[7]}`, object: { type: 'commit', sha: faults.movedReleaseTag ? '0'.repeat(40) : await git(directory, 'rev-parse', 'HEAD') } });
+    }
     if (parts[4] === 'commits') return Response.json({ sha: repository.endsWith('agentic-delivery-architecture')
       ? '039196a4c7c097097b5b92fe2e3203dd178c2266' : await git(directory, 'rev-parse', 'HEAD') });
     assert.equal(parts[4], 'compare');
@@ -151,6 +162,28 @@ test('draft source validation cannot approve supported apply, including force an
     await assert.rejects(applyBootstrap({ ...f, force, admitted: true, verified: true }), /requires released/i);
     assert.deepEqual(await readdir(f.targetRoot), ['unrelated.txt']);
     assert.equal(await readFile(path.join(f.targetRoot, 'unrelated.txt'), 'utf8'), 'Preserve owner bytes.\n');
+  }
+});
+
+test('coherent released fixture passes source admission without writing to a consumer', async (t) => {
+  const f = await fixture(t, { releasedDistribution: true });
+  const result = await admitBootstrapSources(f);
+  assert.equal(result.graph.status, 'passed');
+  assert.ok(result.releaseStatuses.every((status) => status === 'released'));
+  assert.equal(result.proof.distributionRelease.commit, result.proof.distribution.commit);
+  assert.equal(result.proof.distributionRelease.tag, 'v0.1.0');
+  assert.deepEqual(await readdir(f.targetRoot), ['unrelated.txt']);
+  assert.equal(await readFile(path.join(f.targetRoot, 'unrelated.txt'), 'utf8'), 'Preserve owner bytes.\n');
+});
+
+test('missing release or moved tag holds supported force apply before consumer writes', async (t) => {
+  const f = await fixture(t, { releasedDistribution: true });
+  for (const fault of ['missingRelease', 'movedReleaseTag']) {
+    f.faults[fault] = true;
+    await assert.rejects(applyBootstrap({ ...f, force: true }), /native source|distribution release/i);
+    assert.deepEqual(await readdir(f.targetRoot), ['unrelated.txt']);
+    assert.equal(await readFile(path.join(f.targetRoot, 'unrelated.txt'), 'utf8'), 'Preserve owner bytes.\n');
+    delete f.faults[fault];
   }
 });
 

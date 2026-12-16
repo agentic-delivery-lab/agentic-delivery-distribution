@@ -23,8 +23,8 @@ async function fixture(t,status='released') {
   const values={};
   for(const [id,relative]of records) {
     const value=JSON.parse(await readFile(path.join(directory,relative),'utf8'));
-    // These cases exercise legacy publication metadata only; the current v2
-    // package remains held until its producer-bound verification is integrated.
+    // Keep these status cases independent from the current v2 package's
+    // producer-bound resource verification.
     if(id==='plugin') {
       const projection=value.extensions[namespace];
       projection.schemaVersion=1;delete projection.resourceInventory;delete projection.projections.skills;
@@ -37,10 +37,10 @@ async function fixture(t,status='released') {
   return {directory,values,async save(id){await writeFile(path.join(directory,records.find(([key])=>key===id)[1]),JSON.stringify(values[id]));}};
 }
 
-test('publisher validates coherent released candidate data without promoting current draft records',async(t)=>{
+test('publisher validates coherent released candidate data without changing promoted records',async(t)=>{
   const f=await fixture(t);
   assert.deepEqual(await validateDistribution(f.directory),{files:3,sources:6,automationTemplates:2});
-  assert.equal(JSON.parse(await readFile(path.join(root,records[0][1]),'utf8')).status,'draft');
+  assert.equal(JSON.parse(await readFile(path.join(root,records[0][1]),'utf8')).status,'released');
 });
 test('standard plugin reader accepts released candidate metadata',async(t)=>{
   const f=await fixture(t);

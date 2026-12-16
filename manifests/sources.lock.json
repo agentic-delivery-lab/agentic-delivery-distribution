@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "status": "draft",
+  "status": "released",
   "sources": [
     {
       "id": "devcontainer-base-ubuntu-24.04",

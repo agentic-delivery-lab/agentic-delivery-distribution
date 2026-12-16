@@ -4,11 +4,66 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
-import { sourceToolEnvironment, sourceTreeEntries, verifyNativeGitSource, verifySourceCheckout } from '../../bootstrap/src/bootstrap-native-sources.mjs';
+import { sourceToolEnvironment, sourceTreeEntries, verifyNativeDistributionRelease, verifyNativeGitSource, verifySourceCheckout } from '../../bootstrap/src/bootstrap-native-sources.mjs';
 
 const exec = promisify(execFile);
 const repository = 'agentic-delivery-lab/agentic-delivery';
 const repositoryId = 1358455028;
+
+function releaseFixture(t) {
+  const commit = 'a'.repeat(40);
+  const tagSha = 'b'.repeat(40);
+  const responses = {
+    release: { id: 42, tag_name: 'v0.1.0', draft: false, prerelease: false, published_at: '2026-01-01T00:00:00Z' },
+    ref: { ref: 'refs/tags/v0.1.0', object: { type: 'commit', sha: commit } },
+    tag: { sha: tagSha, tag: 'v0.1.0', object: { type: 'commit', sha: commit } },
+  };
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const route = new URL(url).pathname;
+    requests.push(route);
+    const base = '/repos/agentic-delivery-lab/agentic-delivery-distribution';
+    const value = route === base + '/releases/tags/v0.1.0' ? responses.release
+      : route === base + '/git/ref/tags/v0.1.0' ? responses.ref
+        : route === base + '/git/tags/' + tagSha ? responses.tag : undefined;
+    return value === undefined ? new Response('{}', { status: 404 }) : Response.json(value);
+  });
+  return { commit, tagSha, responses, requests, version: '0.1.0' };
+}
+
+test('published Distribution release admits lightweight and annotated tags for the exact commit', async (t) => {
+  const f = releaseFixture(t);
+  assert.equal((await verifyNativeDistributionRelease(f)).commit, f.commit);
+  f.responses.ref.object = { type: 'tag', sha: f.tagSha };
+  assert.equal((await verifyNativeDistributionRelease(f)).commit, f.commit);
+  assert.equal(f.requests.length, 5);
+});
+
+for (const [label, change] of [
+  ['missing release', (f) => { f.responses.release = null; }],
+  ['draft release', (f) => { f.responses.release.draft = true; }],
+  ['unpublished release', (f) => { f.responses.release.published_at = null; }],
+  ['wrong release tag', (f) => { f.responses.release.tag_name = 'v0.2.0'; }],
+  ['wrong prerelease status', (f) => { f.responses.release.prerelease = true; }],
+  ['moved tag', (f) => { f.responses.ref.object.sha = f.tagSha; }],
+  ['malformed tag SHA', (f) => { f.responses.ref.object.sha = [f.commit]; }],
+  ['wrong annotated tag', (f) => { f.responses.ref.object = { type: 'tag', sha: f.tagSha }; f.responses.tag.tag = 'other'; }],
+  ['nested annotated tag', (f) => { f.responses.ref.object = { type: 'tag', sha: f.tagSha }; f.responses.tag.object.type = 'tag'; }],
+]) {
+  test('Distribution release admission rejects ' + label, async (t) => {
+    const f = releaseFixture(t); change(f);
+    await assert.rejects(verifyNativeDistributionRelease(f), /distribution release/i);
+  });
+}
+
+test('invalid Distribution release identities fail before network access', async (t) => {
+  const f = releaseFixture(t);
+  for (const overrides of [{ commit: 'main' }, { commit: [f.commit] }, { version: '../main' },
+    { version: '01.1.0' }, { version: '0.1.0-01' }]) {
+    await assert.rejects(verifyNativeDistributionRelease({ ...f, ...overrides }), /distribution release/i);
+  }
+  assert.deepEqual(f.requests, []);
+});
 test('validation tools receive only explicit runtime environment fields', () => {
   const env = sourceToolEnvironment({ PATH: '/usr/bin', HOME: '/owned', GH_TOKEN: 'fixture-secret',
     GITHUB_TOKEN: 'fixture-secret', OPENAI_API_KEY: 'fixture-secret', SSH_AUTH_SOCK: '/private/agent',

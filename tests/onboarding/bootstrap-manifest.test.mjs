@@ -46,7 +46,7 @@ const sourceLockCases = [
   ['duplicate source', (lock) => { lock.sources.push({ ...lock.sources[1] }); }],
   ['unsupported source-lock version', (lock) => { lock.schemaVersion = 999; }],
   ['withdrawn source lock', (lock) => { lock.status = 'withdrawn'; }],
-  ['different source-lock status', (lock) => { lock.status = 'released'; }],
+  ['different source-lock status', (lock) => { lock.status = lock.status === 'released' ? 'draft' : 'released'; }],
 ];
 
 const cases = [

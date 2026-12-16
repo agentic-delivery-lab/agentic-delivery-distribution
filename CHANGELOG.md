@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Prepare the verified Distribution bundle and Agent Plugin projection as the
+  `0.1.0` release candidate, including the repository marketplace catalog for
+  stock Codex clients. The public release tag and consumer qualification remain
+  separate steps.
+
 ### Removed
 
 - Retire the draft Dev Container Feature scaffold: its installer only checked
@@ -10,6 +17,8 @@
 
 ### Fixed
 
+- Require a published Distribution release and an exact tag commit match
+  before supported bootstrap apply can write to a consumer.
 - Keep the Linux descendant-lease regression independent of the Node runtime
   binary size by using a small inert executable for its unused GitHub CLI slot.
 - Source validation now enumerates nested immutable Git blobs, allowing exact

@@ -1,11 +1,11 @@
 {
   "$schema": "./automation-projections-lock.v1.schema.json",
   "schemaVersion": 1,
-  "status": "draft",
+  "status": "released",
   "canonicalRepository": "agentic-delivery-lab/agentic-delivery",
   "sourceCommit": "f3b3bf1ab60f62ebafa44c38c7ce56e908900227",
   "projectionRepository": "agentic-delivery-lab/agentic-delivery-distribution",
-  "projectionRelease": "urn:agentic-delivery:distribution:0.1.0-draft.26",
+  "projectionRelease": "urn:agentic-delivery:distribution:0.1.0",
   "templates": [
     {
       "id": "review-delivery-queue",

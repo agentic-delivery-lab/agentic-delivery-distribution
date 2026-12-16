@@ -18,14 +18,28 @@ before(async () => {
 });
 after(async () => { if (mechanicsRoot) await rm(mechanicsRoot, { recursive: true, force: true }); });
 
-test('distribution bundle is thin, pinned, and draft until source promotion', async () => {
+test('distribution bundle is thin, pinned, and selects the 0.1.0 release candidate', async () => {
   await assert.rejects(validateDistribution(root), /source admission requires explicit/);
   const manifest = JSON.parse(await readFile(path.join(root, 'manifests/workflow-bundle.json'), 'utf8'));
-  assert.equal(manifest.bundleVersion, '0.1.0-draft.26');
+  assert.equal(manifest.bundleVersion, '0.1.0');
+  assert.equal(manifest.status, 'released');
 });
 
-test('a verified draft lock alone cannot approve an unverified v2 projection', async (t) => {
-  const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), 'agentic-distribution-verified-draft-'));
+test('Codex repository marketplace exposes the portable Agent Plugin package', async () => {
+  const marketplace = JSON.parse(await readFile(path.join(root, '.agents/plugins/marketplace.json'), 'utf8'));
+  const pluginManifest = JSON.parse(await readFile(path.join(root, 'packages/agent-plugin/plugin.json'), 'utf8'));
+  assert.equal(marketplace.name, 'agentic-delivery-distribution');
+  assert.equal(marketplace.plugins.length, 1);
+  assert.equal(marketplace.plugins[0].name, pluginManifest.name);
+  assert.equal(marketplace.plugins[0].source.source, 'local');
+  assert.equal(marketplace.plugins[0].source.path, './packages/agent-plugin');
+  assert.equal(marketplace.plugins[0].policy.installation, 'AVAILABLE');
+  assert.equal(marketplace.plugins[0].policy.authentication, 'ON_INSTALL');
+  assert.equal(marketplace.plugins[0].interface.displayName, 'Agentic Delivery');
+});
+
+test('a verified source lock alone cannot approve an unverified v2 projection', async (t) => {
+  const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), 'agentic-distribution-verified-source-lock-'));
   t.after(() => rm(temporaryRoot, { recursive: true, force: true }));
   // Copy only validator data, never a source checkout, .git or dependencies.
   for (const relative of ['manifests', '.devcontainer', 'bootstrap/templates',

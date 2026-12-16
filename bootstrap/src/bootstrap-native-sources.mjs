@@ -7,7 +7,9 @@ import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
 const SHA = /^[0-9a-f]{40}$/;
+const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 const MAX_BYTES = 4 * 1024 * 1024;
+const DISTRIBUTION_REPOSITORY = 'agentic-delivery-lab/agentic-delivery-distribution';
 class SourceCommandTimeout extends Error {
   constructor() { super('Source Git command timed out.'); }
 }
@@ -114,6 +116,35 @@ export async function verifyNativeGitSource({ root, repository, repositoryId, co
     if (/^Native source /.test(error.message)) throw error;
     throw new Error('Native source binding failed: identity, immutable object or accepted ancestry differs.');
   }
+}
+
+/** Require a published Distribution release whose tag resolves to the exact source. */
+export async function verifyNativeDistributionRelease({ commit, version }) {
+  const parsed = typeof version === 'string' && version.length <= 128 ? SEMVER.exec(version) : null;
+  if (typeof commit !== 'string' || !SHA.test(commit) || !parsed || parsed[4]?.split('.').some((part) => /^\d+$/.test(part) && part.length > 1 && part[0] === '0')) {
+    throw new Error('Distribution release identity is unsupported.');
+  }
+  const tag = `v${version}`;
+  const base = `/repos/${DISTRIBUTION_REPOSITORY}`;
+  const release = await githubJson(`${base}/releases/tags/${encodeURIComponent(tag)}`);
+  if (!Number.isSafeInteger(release?.id) || release.id <= 0 || release.tag_name !== tag
+    || release.draft !== false || release.prerelease !== Boolean(parsed[4])
+    || typeof release.published_at !== 'string' || !Number.isFinite(Date.parse(release.published_at))) {
+    throw new Error('Distribution release is not published with the expected version.');
+  }
+  const ref = await githubJson(`${base}/git/ref/tags/${encodeURIComponent(tag)}`);
+  if (ref?.ref !== `refs/tags/${tag}` || typeof ref.object?.sha !== 'string' || !SHA.test(ref.object.sha)) {
+    throw new Error('Distribution release tag is unavailable or differs.');
+  }
+  let taggedCommit = ref.object.type === 'commit' ? ref.object.sha : null;
+  if (ref.object.type === 'tag') {
+    const annotated = await githubJson(`${base}/git/tags/${ref.object.sha}`);
+    if (annotated?.sha === ref.object.sha && annotated.tag === tag && annotated.object?.type === 'commit') {
+      taggedCommit = annotated.object.sha;
+    }
+  }
+  if (taggedCommit !== commit) throw new Error('Distribution release tag does not identify the exact source commit.');
+  return { releaseId: release.id, tag, commit, publishedAt: release.published_at };
 }
 
 /** Compare actual source bytes with the selected tree, without Git stat-cache trust. */

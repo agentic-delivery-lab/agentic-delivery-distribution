@@ -17,6 +17,8 @@
 
 ### Fixed
 
+- Require a published Distribution release and an exact tag commit match
+  before supported bootstrap apply can write to a consumer.
 - Keep the Linux descendant-lease regression independent of the Node runtime
   binary size by using a small inert executable for its unused GitHub CLI slot.
 - Source validation now enumerates nested immutable Git blobs, allowing exact

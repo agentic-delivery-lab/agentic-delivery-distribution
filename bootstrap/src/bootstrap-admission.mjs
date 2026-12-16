@@ -4,7 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { sourceGit, sourceTreeEntries, sourceToolEnvironment, verifyNativeGitSource, verifySourceCheckout } from './bootstrap-native-sources.mjs';
+import { sourceGit, sourceTreeEntries, sourceToolEnvironment, verifyNativeGitSource, verifyNativeDistributionRelease, verifySourceCheckout } from './bootstrap-native-sources.mjs';
 import { workflowProjectionErrors } from './bootstrap-workflow-contract.mjs';
 
 // Validation tooling is a separate source role; this does not repin runtime.
@@ -163,5 +163,7 @@ export async function admitBootstrapSources(options) {
   if (result.releaseStatuses.some((status) => status !== 'released')) {
     throw new Error('Bootstrap source admission requires released producer and Distribution records; draft metadata cannot approve consumer writes.');
   }
-  return result;
+  const bundle = document(result.data, 'manifests/workflow-bundle.json');
+  const distributionRelease = await verifyNativeDistributionRelease({ commit: result.proof.distribution.commit, version: bundle.bundleVersion });
+  return { ...result, proof: { ...result.proof, distributionRelease } };
 }

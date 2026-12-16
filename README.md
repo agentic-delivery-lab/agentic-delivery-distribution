@@ -222,16 +222,24 @@ does not prove client loading, compatible client versions or release admission;
 those checks remain required before claiming supported installation.
 
 The repository marketplace at `.agents/plugins/marketplace.json` exposes this
-package to the stock Codex CLI. After publishing the `v0.1.0` tag, install that
-immutable source with:
+package to the stock Codex CLI. After an approved release is published, verify
+that its tag resolves to the approved full commit. Run `pnpm distribution:check`
+from a clean checkout of that commit with the source roots described above to
+verify the pinned sources and resource digests. Install using the verified
+40-character commit:
 
 ```text
-codex plugin marketplace add agentic-delivery-lab/agentic-delivery-distribution@v0.1.0
+codex plugin marketplace add agentic-delivery-lab/agentic-delivery-distribution --ref <approved-40-character-commit>
 codex plugin add agentic-delivery@agentic-delivery-distribution
 ```
 
-Use the exact published tag for client qualification; adding the default branch
-would follow mutable source.
+Record the verified commit and resource digests with client qualification
+evidence. Tags and default branches can move.
+
+Supported bootstrap apply also checks the GitHub release for the bundle version
+and resolves its tag to the exact admitted Distribution commit. A missing,
+draft, or mismatched release holds apply before consumer writes. Candidate
+validation alone does not establish publication.
 
 ## Customizations repository-name migration
 

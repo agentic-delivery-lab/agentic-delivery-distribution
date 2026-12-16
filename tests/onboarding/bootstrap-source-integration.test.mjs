@@ -48,7 +48,10 @@ async function fixture(t, { corruptDigest = false, corruptWorkflow = false, corr
     'manifests/capabilities.lock.json', 'manifests/automation-projections.lock.json', 'packages/agent-plugin/plugin.json']) {
     const filename = path.join(distributionRoot, relative);
     const value = JSON.parse(await readFile(filename, 'utf8'));
-    (relative.endsWith('plugin.json') ? value.extensions['io.github.agentic-delivery-lab'] : value).status = releasedDistribution ? 'released' : 'draft';
+    const record = relative.endsWith('plugin.json')
+      ? value.extensions['io.github.agentic-delivery-lab']
+      : value;
+    record.status = releasedDistribution ? 'released' : 'draft';
     await writeFile(filename, JSON.stringify(value));
   }
   if (corruptDigest) {

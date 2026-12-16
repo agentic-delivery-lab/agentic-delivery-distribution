@@ -151,9 +151,17 @@ the private journal, preserving existing bytes and mode. The same transaction
 restores the prior ignore file on rollback; intervening edits cause a hold.
 Git ignore rules do not protect a journal that is already tracked. At a consumer
 Git checkout root, planning and apply hold if the index contains that journal;
-resolve the tracked state before applying. Recovery and rollback do not depend on
-Git. Review and commit the intended consumer workfile changes
+resolve the tracked state before applying. Recovery and rollback require no
+source checkouts or network access. Git checkouts also require local Git to
+verify journal protection. Review and commit the intended consumer workfile changes
 before invoking the branch starter, which requires a clean `main`.
+Before publishing a journal in a Git checkout, bootstrap preserves and appends
+an exact rule to the local Git `info/exclude` file if needed. This local rule
+remains after rollback, including for linked worktrees that share Git metadata.
+Bootstrap holds if higher-priority ignore rules expose the journal.
+Initial journal staging uses a private directory outside the worktree on the
+same filesystem. Explicit recovery removes a matching staged journal after
+interruption. Incomplete or unverified staging is preserved for inspection.
 Ordinary write failures attempt automatic restoration; a killed process leaves
 the journal and blocks another apply until explicit recovery. Recovery and rollback preflight every
 recorded file and refuse intervening local edits, including permission changes.

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, readFile, rm, rmdir, statfs } from 'node:fs/promises';
+import { link, lstat, mkdir, open, readdir, readFile, realpath, rm, rmdir, stat, statfs } from 'node:fs/promises';
 import path from 'node:path';
 
 // The existing consumer root survives restoration. A journal inside a newly
@@ -70,7 +70,14 @@ function validIdentity(value) {
 export async function transactionState(root, io) {
   if (process.platform !== 'linux') throw new Error('Bootstrap transaction recovery requires the local Linux profile.');
   const stored = await snapshot(root, JOURNAL_PATH, io);
-  if (stored === null) return null;
+  if (stored === null) {
+    // A crash before publication may leave an unverified staging file. Never
+    // treat it as an empty transaction or remove an unrelated owner's data.
+    const staged = (await readdir(root)).some((name) =>
+      /^\.agentic-delivery-bootstrap-transaction\.json\.initial-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(name));
+    if (staged) throw new Error('Unpublished bootstrap journal staging remains; preserve it for inspection.');
+    return null;
+  }
   if (stored.mode & 0o077) throw new Error('Bootstrap recovery journal must be private to its owner.');
   const bytes = Buffer.from(stored.content, 'base64');
   const complete = bytes.lastIndexOf(0x0a) + 1;
@@ -152,20 +159,123 @@ export async function transactionState(root, io) {
   return data;
 }
 
+async function outsideGitWorktree(directory) {
+  for (let current = directory; ; current = path.dirname(current)) {
+    try { await lstat(path.join(current, '.git')); return false; }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    if (path.dirname(current) === current) return true;
+  }
+}
+
+async function stageLocations(root) {
+  const identity = await lstat(root, { bigint: true });
+  const device = Number(identity.dev);
+  const consumer = await realpath(root);
+  const locations = [];
+  // Use stable Linux locations so recovery does not depend on TMPDIR.
+  for (const candidate of [...new Set(['/tmp', path.dirname(root)])]) {
+    let resolved;
+    try { resolved = await realpath(candidate); }
+    catch (error) { if (error.code === 'ENOENT') continue; throw error; }
+    const relative = path.relative(consumer, resolved);
+    if (!relative || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative))) continue;
+    const parent = await stat(resolved);
+    if (!parent.isDirectory() || parent.dev !== device || !await outsideGitWorktree(resolved)) continue;
+    const directory = path.join(resolved, `agentic-bootstrap-journal-${identity.dev}-${identity.ino}`);
+    if (!locations.includes(directory)) locations.push(directory);
+  }
+  return locations;
+}
+
+async function privateStage(root) {
+  for (const directory of await stageLocations(root)) {
+    try { await mkdir(directory, { mode: 0o700 }); }
+    catch (error) {
+      if (['EACCES', 'EPERM', 'EROFS'].includes(error.code)) continue;
+      if (error.code === 'EEXIST') throw new Error('Private bootstrap staging remains; run explicit recovery.');
+      throw error;
+    }
+    return directory;
+  }
+  throw new Error('Private bootstrap journal staging on the consumer filesystem is unavailable.');
+}
+
+async function recoverPrivateStages(root) {
+  const live = await lstat(path.join(root, JOURNAL_PATH), { bigint: true }).catch((error) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  for (const directory of await stageLocations(root)) {
+    let info;
+    try { info = await lstat(directory); }
+    catch (error) { if (error.code === 'ENOENT') continue; throw error; }
+    if (!info.isDirectory() || info.uid !== process.getuid() || (info.mode & 0o077)) {
+      throw new Error('Private bootstrap staging ownership is uncertain; preserve it for inspection.');
+    }
+    const names = await readdir(directory);
+    if (!names.length) { await rmdir(directory); continue; }
+    if (names.length !== 1 || names[0] !== 'journal') throw new Error('Unexpected private bootstrap staging contents.');
+    const staged = path.join(directory, 'journal');
+    const file = await lstat(staged, { bigint: true });
+    if (!file.isFile() || file.uid !== BigInt(process.getuid()) || (file.mode & 0o077n)) {
+      throw new Error('Private bootstrap staging file ownership is uncertain.');
+    }
+    if (live) {
+      if (file.dev !== live.dev || file.ino !== live.ino) throw new Error('Private bootstrap staging does not match the live journal.');
+    } else {
+      // Only a complete, intact first record for this consumer proves that
+      // publication was interrupted before any consumer changes could start.
+      if (file.size > BigInt(MAX_JOURNAL_BYTES)) throw new Error('Private bootstrap staging exceeds the supported size.');
+      let record;
+      try { record = JSON.parse(await readFile(staged, 'utf8')); }
+      catch { throw new Error('Incomplete private bootstrap staging; preserve it for inspection.'); }
+      if (record.schemaVersion !== 2 || record.payload?.status !== 'prepared'
+        || hash(JSON.stringify(record.payload)) !== record.sha256
+        || JSON.stringify(record.payload.rootIdentity) !== JSON.stringify(await rootIdentity(root))) {
+        throw new Error('Unverified private bootstrap staging; preserve it for inspection.');
+      }
+    }
+    await rm(staged);
+    await rmdir(directory);
+  }
+}
+
 async function save(root, payload, io) {
   const bytes = Buffer.from(`${JSON.stringify({ schemaVersion: 2, payload, sha256: hash(JSON.stringify(payload)) })}\n`);
   const prefix = payload[VALID_BYTES] ?? 0;
   if (prefix + bytes.length > MAX_JOURNAL_BYTES) throw new Error('Bootstrap transaction exceeds the supported journal size bound.');
   const filename = await io.resolveFilePath(root, JOURNAL_PATH, 'journal append');
-  const handle = await open(filename, constants.O_APPEND | constants.O_CREAT | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600);
-  try {
-    if ((await handle.stat()).size !== (payload[OBSERVED_BYTES] ?? 0)) throw new Error('Bootstrap journal changed after inspection.');
-    await handle.chmod(0o600);
-    await handle.truncate(prefix); // Discard only a validated incomplete final append.
-    await handle.writeFile(bytes);
-    await handle.sync();
-  } finally { await handle.close(); }
-  await io.syncDirectory(root);
+  if (prefix === 0 && (payload[OBSERVED_BYTES] ?? 0) === 0) {
+    await io.protectJournal(root);
+    // Publish the first complete, synced record atomically. Opening the live
+    // journal before writing could leave an empty journal after a crash.
+    // Keep prior consumer bytes outside the worktree, including before its
+    // ignore rules have been installed. A killed process may leave a private
+    // temporary directory outside the consumer.
+    const directory = await privateStage(root);
+    const staged = path.join(directory, 'journal');
+    try {
+      const handle = await open(staged, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600);
+      try { await handle.writeFile(bytes); await handle.sync(); }
+      finally { await handle.close(); }
+      await link(staged, filename); // Never replace another transaction's journal.
+      await io.syncDirectory(root);
+    } finally {
+      await rm(staged, { force: true });
+      await rmdir(directory);
+    }
+    await io.syncDirectory(root);
+  } else {
+    const handle = await open(filename, constants.O_APPEND | constants.O_WRONLY | constants.O_NOFOLLOW);
+    try {
+      if ((await handle.stat()).size !== (payload[OBSERVED_BYTES] ?? 0)) throw new Error('Bootstrap journal changed after inspection.');
+      await handle.chmod(0o600);
+      await handle.truncate(prefix); // Discard only a validated incomplete final append.
+      await handle.writeFile(bytes);
+      await handle.sync();
+    } finally { await handle.close(); }
+    await io.syncDirectory(root);
+  }
   payload[VALID_BYTES] = payload[OBSERVED_BYTES] = prefix + bytes.length;
 }
 
@@ -197,9 +307,22 @@ async function ownedTemporary(root, record, io) {
 
 export async function restoreTransaction(root, { recovery = false } = {}, io) {
   const data = await transactionState(root, io);
+  if (recovery) await recoverPrivateStages(root);
   if (data === null) {
     if (recovery) return { restored: false };
     throw new Error('No bootstrap rollback journal exists.');
+  }
+  // A crash between linking and unlinking the initial staging name can
+  // leave a second name for the validated journal. Remove only that same inode.
+  const journalInfo = await lstat(path.join(root, JOURNAL_PATH), { bigint: true });
+  for (const name of await readdir(root)) {
+    if (!/^\.agentic-delivery-bootstrap-transaction\.json\.initial-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(name)) continue;
+    const candidate = path.join(root, name);
+    const info = await lstat(candidate, { bigint: true });
+    if (info.isFile() && info.uid === BigInt(process.getuid()) && info.dev === journalInfo.dev && info.ino === journalInfo.ino) {
+      await rm(candidate);
+      await io.syncDirectory(root);
+    }
   }
   if (data.status === 'committed' && recovery) throw new Error('No interrupted bootstrap requires recovery: the current journal is committed. Inspect the consumer lock before explicitly rolling back another completed installation.');
   if (data.status === 'prepared' && !recovery) throw new Error('Interrupted bootstrap requires explicit recovery.');
@@ -218,6 +341,7 @@ export async function restoreTransaction(root, { recovery = false } = {}, io) {
       throw new Error(`Bootstrap recovery found intervening local changes: ${entry.path}`);
     }
   }
+  await io.protectJournal(root);
   data.status = 'restoring';
   await save(root, data, io);
   for (const entry of data.entries) {
@@ -267,6 +391,7 @@ export async function restoreTransaction(root, { recovery = false } = {}, io) {
 export async function applyTransaction(root, files, io) {
   const prior = await transactionState(root, io);
   if (prior && prior.status !== 'committed') throw new Error('Interrupted bootstrap requires explicit recovery before apply.');
+  if (prior) await io.protectJournal(root);
   const entries = [];
   for (const file of files) {
     const before = await snapshot(root, file.path, io);

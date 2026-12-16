@@ -17,6 +17,9 @@
 
 ### Fixed
 
+- Publish the first bootstrap recovery journal atomically after syncing its
+  complete record, so interruption cannot expose an empty live journal.
+
 - Require a published Distribution release and an exact tag commit match
   before supported bootstrap apply can write to a consumer.
 - Keep the Linux descendant-lease regression independent of the Node runtime

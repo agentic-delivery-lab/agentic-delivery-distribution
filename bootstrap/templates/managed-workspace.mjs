@@ -73,9 +73,10 @@ async function main() {
   }
   if (await realpath(process.execPath) !== p.tools.node.path) fail('Node differs from the admitted tool.');
   const dirs = [...new Set(['git', 'gh', 'findmnt'].map(name => path.dirname(p.tools[name].path)))];
+  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
   const env = { PATH: dirs.join(path.delimiter), HOME: process.env.HOME ?? '',
     ...(process.env.GH_CONFIG_DIR ? { GH_CONFIG_DIR: process.env.GH_CONFIG_DIR } : {}),
-    ...(process.env.GH_TOKEN ? { GH_TOKEN: process.env.GH_TOKEN } : {}),
+    ...(token ? { GH_TOKEN: token } : {}),
     GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0',
     GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1', LC_ALL: 'C' };
   for (const name of ['git', 'gh', 'findmnt']) {

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
 import { sourceGit, verifyNativeGitSource } from './bootstrap-native-sources.mjs';
 import { observeConsumerNodeFile, observeConsumerToolFile } from './consumer-tool-file.mjs';
 import { checkConsumerGitConfigObservation } from './consumer-git-config.mjs';
@@ -24,6 +24,30 @@ export const WORKSPACE_SOURCE = Object.freeze({
 });
 export const PROFILE_PATH = '.git/agentic-delivery-workspace-profile.json';
 export const LAUNCHER_PATH = '.agentic-delivery/workspace.mjs';
+/** The Distribution release binds the separately merged workspace source. */
+export function validateWorkspaceSourceManifest(manifest, bundle, sourceLock, capabilities) {
+  const expected = { schemaVersion: 1, status: bundle.status, bundleVersion: bundle.bundleVersion,
+    controlPlane: { repository: WORKSPACE_SOURCE.repository, repositoryId: WORKSPACE_SOURCE.repositoryId,
+      commit: WORKSPACE_SOURCE.commit, files: {
+        'scripts/managed-workspace.py': WORKSPACE_SOURCE.workspaceSha256,
+        'scripts/validate-branch-name.mjs': WORKSPACE_SOURCE.validatorSha256,
+        'scripts/start-issue-branch.mjs': WORKSPACE_SOURCE.starterSha256,
+        'scripts/validate-source-issue.mjs': WORKSPACE_SOURCE.issueValidatorSha256 } },
+    guard: { repository: WORKSPACE_SOURCE.guardRepository, repositoryId: WORKSPACE_SOURCE.guardRepositoryId,
+      commit: WORKSPACE_SOURCE.guardCommit, files: {
+        'validators/workspace-lifecycle/workspace_guard.py': WORKSPACE_SOURCE.guardSha256 } } };
+  const roles = sourceLock.sources?.filter(source => source.id === 'distribution-workspace') ?? [];
+  const role = roles[0];
+  if (!isDeepStrictEqual(manifest, expected) || !['released', 'draft'].includes(manifest.status)
+    || roles.length !== 1 || role.kind !== 'git' || role.repository !== expected.controlPlane.repository
+    || role.repositoryId !== expected.controlPlane.repositoryId || role.commit !== expected.controlPlane.commit
+    || role.verified !== true || capabilities.sourceCommit !== expected.guard.commit
+    || capabilities.primitiveRepository !== expected.guard.repository
+    || capabilities.primitiveRepositoryId !== expected.guard.repositoryId) {
+    throw new Error('Managed workspace source must match the released source graph and exact file inventory.');
+  }
+  return manifest;
+}
 const WORKSPACE_ALIASES = Object.freeze({
   'branch:start': 'node .agentic-delivery/workspace.mjs start',
   'lint:branch': 'node .agentic-delivery/workspace.mjs lint',
@@ -46,9 +70,10 @@ async function ownedFile(root, relative) {
 
 function fixedEnvironment(tools) {
   const dirs = [...new Set(['git', 'gh', 'findmnt'].map(name => path.dirname(tools[name].path)))];
+  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
   return { PATH: dirs.join(path.delimiter), HOME: process.env.HOME ?? '',
     ...(process.env.GH_CONFIG_DIR ? { GH_CONFIG_DIR: process.env.GH_CONFIG_DIR } : {}),
-    ...(process.env.GH_TOKEN ? { GH_TOKEN: process.env.GH_TOKEN } : {}),
+    ...(token ? { GH_TOKEN: token } : {}),
     GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0',
     GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1', LC_ALL: 'C' };
 }

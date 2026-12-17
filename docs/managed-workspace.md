@@ -6,6 +6,11 @@ workspace creation, leases, execution and guarded cleanup. Its pinned
 Primitive owns the workspace guard. Distribution verifies the source
 identities and hashes before generating the projection.
 
+The Distribution release records the separately merged workspace source and
+its exact files in `manifests/managed-workspace-source.json`. This source
+role is checked alongside the existing release graph. It does not change the
+Control Plane runtime or workflow pins or claim a Control Plane release.
+
 ## Installation
 
 Use a released Distribution checkout and the explicit source roots required

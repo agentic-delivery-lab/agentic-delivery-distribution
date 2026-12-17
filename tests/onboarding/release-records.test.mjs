@@ -39,7 +39,7 @@ async function fixture(t,status='released') {
 
 test('publisher validates coherent released candidate data without changing promoted records',async(t)=>{
   const f=await fixture(t);
-  assert.deepEqual(await validateDistribution(f.directory),{files:3,sources:6,automationTemplates:2});
+  assert.deepEqual(await validateDistribution(f.directory),{files:3,sources:7,automationTemplates:2});
   assert.equal(JSON.parse(await readFile(path.join(root,records[0][1]),'utf8')).status,'released');
 });
 test('standard plugin reader accepts released candidate metadata',async(t)=>{

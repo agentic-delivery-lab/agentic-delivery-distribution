@@ -45,7 +45,7 @@ async function fixture(t, { corruptDigest = false, corruptWorkflow = false, corr
   // Synthetic status declarations do not approve real producers. Keep the
   // fixture lifecycle independent of the checked-in release candidate.
   for (const relative of ['manifests/workflow-bundle.json', 'manifests/sources.lock.json',
-    'manifests/capabilities.lock.json', 'manifests/automation-projections.lock.json', 'packages/agent-plugin/plugin.json']) {
+    'manifests/capabilities.lock.json', 'manifests/automation-projections.lock.json', 'manifests/managed-workspace-source.json', 'packages/agent-plugin/plugin.json']) {
     const filename = path.join(distributionRoot, relative);
     const value = JSON.parse(await readFile(filename, 'utf8'));
     const record = relative.endsWith('plugin.json')
@@ -123,7 +123,7 @@ test('candidate graph uses a separate exact accepted validation tool checkout', 
 test('v2 candidate quality check verifies producer-bound bytes without admitting apply', async (t) => {
   const f = await fixture(t);
   assert.deepEqual(await validateDistribution(f.distributionRoot, { sourceRoots: f.sourceRoots }),
-    { files: 3, sources: 6, automationTemplates: 2 });
+    { files: 3, sources: 7, automationTemplates: 2 });
   await assert.rejects(applyBootstrap({ ...f, force: true }), /requires released/i);
   assert.deepEqual(await readdir(f.targetRoot), ['unrelated.txt']);
 });

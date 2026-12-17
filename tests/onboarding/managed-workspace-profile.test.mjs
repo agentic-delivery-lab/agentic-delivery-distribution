@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { applyBootstrap as applyProjection, rollbackBootstrap } from '../../bootstrap/src/bootstrap-projection.mjs';
 import { applyBootstrap } from '../../bootstrap/src/bootstrap.mjs';
-import { planManagedWorkspace, PROFILE_PATH, WORKSPACE_SOURCE } from '../../bootstrap/src/managed-workspace-profile.mjs';
+import { planManagedWorkspace, PROFILE_PATH, validateWorkspaceSourceManifest, WORKSPACE_SOURCE } from '../../bootstrap/src/managed-workspace-profile.mjs';
 import { copySyntheticBundle } from '../fixtures/synthetic-source-lock.mjs';
 
 const exec = promisify(execFile);
@@ -26,6 +26,30 @@ test('managed workspace requires explicit source admission even for a plan', asy
 test('launcher and installer agree on the immutable Control Plane source', async () => {
   const launcher = await readFile(path.join(root, 'bootstrap/templates/managed-workspace.mjs'), 'utf8');
   for (const value of Object.values(WORKSPACE_SOURCE).filter(value => typeof value === 'string')) assert.ok(launcher.includes(value));
+});
+
+test('workspace source admission requires the exact release, role and file inventory', async () => {
+  const read = async name => JSON.parse(await readFile(path.join(root, 'manifests', name), 'utf8'));
+  const manifest = await read('managed-workspace-source.json'), bundle = await read('workflow-bundle.json');
+  const lock = await read('sources.lock.json'), capabilities = await read('capabilities.lock.json');
+  assert.deepEqual(validateWorkspaceSourceManifest(manifest, bundle, lock, capabilities), manifest);
+  for (const change of [
+    m => { m.controlPlane.commit = '0'.repeat(40); },
+    m => { m.controlPlane.files['scripts/start-issue-branch.mjs'] = '0'.repeat(64); },
+    m => { delete m.guard.files['validators/workspace-lifecycle/workspace_guard.py']; },
+    m => { m.status = 'draft'; }, m => { m.bundleVersion = '999.0.0'; },
+  ]) {
+    const changed = structuredClone(manifest); change(changed);
+    assert.throws(() => validateWorkspaceSourceManifest(changed, bundle, lock, capabilities), /workspace source/i);
+  }
+  for (const change of [
+    l => { l.sources = l.sources.filter(s => s.id !== 'distribution-workspace'); },
+    l => { l.sources.push({ ...l.sources.find(s => s.id === 'distribution-workspace') }); },
+    l => { l.sources.find(s => s.id === 'distribution-workspace').verified = false; },
+  ]) {
+    const changed = structuredClone(lock); change(changed);
+    assert.throws(() => validateWorkspaceSourceManifest(manifest, bundle, changed, capabilities), /workspace source/i);
+  }
 });
 
 test('optional workspace files and exact package bytes roll back with bootstrap', async (t) => {
@@ -190,8 +214,12 @@ test('native managed workspace start, lease use and validation', {
   assert.ok(!JSON.parse(check.stdout).reasons.includes('primary-not-clean-or-synchronized'));
   await writeFile(launcherFile, files[1].content);
   await writeFile(path.join(consumer, '.git/info/exclude'), `\n/${launcherPath}\n`, { flag: 'a' });
+  const token = (await exec('gh', ['auth', 'token'])).stdout.trim();
+  const emptyGhConfig = path.join(scratch, 'empty-gh-config');
+  await mkdir(emptyGhConfig);
   const launch = (...args) => exec(tools.node, [path.join(consumer, launcherPath), ...args], {
     cwd: consumer, env: { ...process.env, AGENTIC_DELIVERY_WORKSPACE_OWNER: 'native_qualification',
+      GH_TOKEN: undefined, GITHUB_TOKEN: token, GH_CONFIG_DIR: emptyGhConfig,
       ...(process.env.ADL_NATIVE_SERVICE_MONITORS ? { AGENTIC_DELIVERY_WORKSPACE_SERVICE_MONITORS: process.env.ADL_NATIVE_SERVICE_MONITORS } : {}) }, timeout: 120000,
   });
   await launch('lint', 'fix/issue-7-profile-qualification');

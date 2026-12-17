@@ -21,7 +21,7 @@ after(async () => { if (mechanicsRoot) await rm(mechanicsRoot, { recursive: true
 test('distribution bundle is thin, pinned, and selects the current release candidate', async () => {
   await assert.rejects(validateDistribution(root), /source admission requires explicit/);
   const manifest = JSON.parse(await readFile(path.join(root, 'manifests/workflow-bundle.json'), 'utf8'));
-  assert.equal(manifest.bundleVersion, '0.1.1');
+  assert.equal(manifest.bundleVersion, '0.2.0');
   assert.equal(manifest.status, 'released');
 });
 

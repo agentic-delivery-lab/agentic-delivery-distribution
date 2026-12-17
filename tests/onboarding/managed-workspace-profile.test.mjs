@@ -231,6 +231,9 @@ test('native managed workspace start, lease use and validation', {
   assert.equal(use.stdout, started.path);
   const resolvedNode = await launch('run', started.branch, '--', 'node', '-p', 'process.execPath');
   assert.equal(await realpath(resolvedNode.stdout.trim()), tools.node);
+  const credentials = await launch('run', started.branch, '--', 'node', '-p',
+    'JSON.stringify([process.env.GH_TOKEN,process.env.GITHUB_TOKEN,process.env.GH_CONFIG_DIR,Boolean(process.env.AGENTIC_WORKSPACE_LEASE_FD)])');
+  assert.deepEqual(JSON.parse(credentials.stdout), [null, null, null, true]);
   await assert.rejects(launch('finish', started.branch, '--pull-request', '0'));
   // Recreate the exact merged PR tip only in this disposable clone.
   const { stdout } = await exec('gh', ['pr', 'view', '27', '-R', 'agentic-delivery-lab/agentic-delivery-architecture',

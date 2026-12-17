@@ -123,7 +123,15 @@ async function main() {
       operation = ['start'];
     } else if (action === 'run' || action === 'finish') {
       branch = args.shift();
-      operation = [action, ...args];
+      if (action === 'run') {
+        if (args[0] === '--') args.shift();
+        if (!args.length) fail('An explicit task command is required.');
+        // The Control Plane needs hosting credentials for its observations.
+        // Do not forward those credentials to the arbitrary task command.
+        // exec preserves the lease descriptor passed by the Control Plane.
+        const isolatedExec = 'import os,sys; e={k:v for k,v in os.environ.items() if k not in ("GH_TOKEN","GITHUB_TOKEN","GH_CONFIG_DIR")}; os.execvpe(sys.argv[1],sys.argv[1:],e)';
+        operation = ['run', '--', p.tools.python.path, '-I', '-c', isolatedExec, ...args];
+      } else operation = [action, ...args];
     } else if (action === 'check' && !args.length) operation = ['check'];
     else fail('Expected start, lint, run, finish or check.');
     if (branch) validateBranchName(branch);

@@ -59,7 +59,7 @@ native producer sources, then runs the pinned public graph reader. The
 Distribution candidate itself need not be merged for this quality check;
 passing it does not approve a release or authorize bootstrap writes. An
 uncommitted checkout or an unaccepted controller source holds the check.
-The 0.1.1 release candidate selects controller source
+The 0.2.0 release candidate selects controller source
 `f3b3bf1ab60f62ebafa44c38c7ce56e908900227` and workflow source
 `68ba4c69ced4a659f0e6af54052200642d376456`. Both were
 observed in the native Control Plane default-branch history after source merge
@@ -220,7 +220,7 @@ records the source commit and per-file hashes. The templates are manual and
 read-only; VS Code users choose their local workspace, model, permissions,
 enabled state, and schedule after import.
 
-The 0.1.1 package uses the [Agent Plugins 1.0 manifest](https://agent-plugins.org/schemas/1.0.0/plugin.schema.json).
+The 0.2.0 package uses the [Agent Plugins 1.0 manifest](https://agent-plugins.org/schemas/1.0.0/plugin.schema.json).
 Factory provenance resides in `extensions.io.github.agentic-delivery-lab`;
 package name, version and description use standard top-level fields. The
 version 2 projection contains manual automations and four skills with their
@@ -255,7 +255,7 @@ validation alone does not establish publication.
 The staged capabilities lock uses schema version 2 and the explicit source
 `agentic-delivery-lab/agentic-delivery-agent-customizations`, bound to repository
 ID `1380894656`. Version 1 remains available for immutable historical locks.
-The 0.1.1 release candidate selects Customizations 0.2.0 and Architecture
+The 0.2.0 release candidate selects Customizations 0.2.0 and Architecture
 0.1.1 through controller draft68. Their content digests were reproduced using
 each exact pinned source tool, and their native repository IDs were read back.
 Controller source `f3b3bf1ab60f62ebafa44c38c7ce56e908900227` remains separate

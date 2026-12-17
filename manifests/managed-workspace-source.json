@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "status": "released",
-  "bundleVersion": "0.1.1",
+  "bundleVersion": "0.2.0",
   "controlPlane": {
     "repository": "agentic-delivery-lab/agentic-delivery",
     "repositoryId": 1358455028,

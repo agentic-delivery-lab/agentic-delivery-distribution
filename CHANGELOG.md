@@ -2,10 +2,13 @@
 
 ## [Unreleased]
 
+## [0.2.0]
+
 ### Added
 
 - Add an opt-in Linux workspace profile with pinned Control Plane and guard sources, managed aliases and reversible installation.
 
+## [0.1.1]
 
 ### Changed
 

@@ -118,7 +118,12 @@ for (const boundary of ['before-link', 'after-link', 'update-append']) {
         env: { BOOTSTRAP_TEST_JOURNAL_TARGET: journal, BOOTSTRAP_TEST_JOURNAL_BEFORE_LINK: boundary === 'before-link' ? '1' : '0',
           TMPDIR: scratch } });
     }
-    assert.equal((await exec('git', ['-C', consumer, 'ls-files', '--cached', '--others', '--exclude-standard', '--', '.git'])).stdout, '');
+    const indexedAndUntracked = (await exec('git', ['-C', consumer, 'ls-files', '--cached', '--others', '--exclude-standard'])).stdout;
+    const ignored = (await exec('git', ['-C', consumer, 'ls-files', '--others', '--ignored', '--exclude-standard'])).stdout;
+    assert.ok(!indexedAndUntracked.includes('agentic-delivery-workspace-profile.json'));
+    assert.ok(!ignored.includes('agentic-delivery-workspace-profile.json'));
+    await assert.rejects(lstat(path.join(consumer, 'agentic-delivery-workspace-profile.json')), { code: 'ENOENT' });
+    if (boundary === 'update-append') assert.equal(await readFile(path.join(consumer, 'AGENTS.md'), 'utf8'), 'updated source');
     await assert.rejects(applyProjection(options));
     const { recoverBootstrap } = await import('../../bootstrap/src/bootstrap-projection.mjs');
     await recoverBootstrap({ targetRoot: consumer });

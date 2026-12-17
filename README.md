@@ -294,3 +294,7 @@ This validation does not promote records or publish the GitHub release. The
 candidate's immutable source and producer checks do not prove actual client or
 tool-profile qualification. Consumer install/update/recovery/rollback evidence
 and any required operator publication approval remain separate requirements.
+
+## Managed consumer workspaces
+
+See [the optional Linux workspace profile](docs/managed-workspace.md) for installation, use and rollback.

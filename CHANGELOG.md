@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- Add an opt-in Linux workspace profile with pinned Control Plane and guard sources, managed aliases and reversible installation.
+
+
 ### Changed
 
 - Prepare Distribution `0.1.1` with the atomic initial-journal recovery fix.

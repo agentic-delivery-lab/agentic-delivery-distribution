@@ -12,6 +12,7 @@ const manifestPath = path.join(repositoryRoot, 'manifests/workflow-bundle.json')
 const LOCK_RELATIVE_PATH = '.agentic-delivery/distribution.lock.json';
 const IGNORE_RELATIVE_PATH = '.gitignore';
 const JOURNAL_IGNORE = Buffer.from(`# Agentic Delivery private recovery journal\n/${JOURNAL_PATH}\n`);
+const GIT_JOURNAL = `.git/${JOURNAL_PATH}`;
 const LOCK_SCHEMA_ID = 'https://github.com/agentic-delivery-lab/agentic-delivery-distribution/blob/main/manifests/consumer-distribution-lock.v1.schema.json';
 
 function digest(content) {
@@ -73,9 +74,10 @@ async function regularFile(filePath, label) {
 
 function journalIgnoreContent(existing) {
   const input = existing ?? Buffer.alloc(0);
-  if (input.length >= JOURNAL_IGNORE.length && input.subarray(-JOURNAL_IGNORE.length).equals(JOURNAL_IGNORE)) return input;
+  const desired = JOURNAL_IGNORE;
+  if (input.length >= desired.length && input.subarray(-desired.length).equals(desired)) return input;
   const separator = input.length && input[input.length - 1] !== 0x0a ? Buffer.from('\n') : Buffer.alloc(0);
-  return Buffer.concat([input, separator, JOURNAL_IGNORE]);
+  return Buffer.concat([input, separator, desired]);
 }
 
 async function existingTarget(targetPath, maxBytes = Infinity) {
@@ -318,7 +320,7 @@ export async function validateBootstrapManifest(root = repositoryRoot) {
  * consumer working tree without reading or executing anything outside the
  * declared source and target paths.
  */
-export async function bootstrapPlan({ distributionRoot = repositoryRoot, targetRoot = process.cwd(), update = false } = {}) {
+export async function bootstrapPlan({ distributionRoot = repositoryRoot, targetRoot = process.cwd(), update = false, managedWorkspace = false } = {}) {
   if (typeof update !== 'boolean') throw new Error('Managed update must be explicitly true or false.');
   const manifest = await validateBootstrapManifest(distributionRoot);
   await rejectTrackedJournal(path.resolve(targetRoot));
@@ -327,7 +329,7 @@ export async function bootstrapPlan({ distributionRoot = repositoryRoot, targetR
   if (update && !priorFile.exists) throw new Error('Managed update requires a prior consumer ownership lock.');
   const prior = update ? priorOwnershipLock(priorFile.content) : null;
   if (update) {
-    const history = await transactionState(path.resolve(targetRoot), transactionIo);
+    const history = await transactionState(path.resolve(targetRoot), await transactionIoFor(targetRoot, managedWorkspace));
     if (history && history.status !== 'committed') throw new Error('Interrupted bootstrap requires explicit recovery before update planning.');
     if (history && history.consumerLockSha256 !== null && history.consumerLockSha256 !== digest(priorFile.content)) throw new Error('Prior consumer ownership lock differs from its committed journal; preserve local metadata changes.');
   }
@@ -395,11 +397,12 @@ function lockFor({ manifest, entries }) {
  * Existing files require explicit `force`; the default is safe and
  * idempotent.
  */
-export async function applyBootstrap({ distributionRoot = repositoryRoot, targetRoot = process.cwd(), force = false, dryRun = false, update = false } = {}) {
+export async function applyBootstrap({ distributionRoot = repositoryRoot, targetRoot = process.cwd(), force = false, dryRun = false, update = false, managedWorkspace = false, additionalFiles = [] } = {}) {
   if (update && force) throw new Error('Choose managed update or reviewed force replacement, not both.');
-  const pending = await transactionState(path.resolve(targetRoot), transactionIo);
+  const io = await transactionIoFor(targetRoot, managedWorkspace);
+  const pending = await transactionState(path.resolve(targetRoot), io);
   if (pending && pending.status !== 'committed') throw new Error('Interrupted bootstrap requires explicit recovery before apply.');
-  const plan = await bootstrapPlan({ distributionRoot, targetRoot, update });
+  const plan = await bootstrapPlan({ distributionRoot, targetRoot, update, managedWorkspace });
   const conflicts = plan.entries.filter((entry) => entry.action === 'conflict');
   if (conflicts.length > 0 && !force) {
     throw new Error(`Bootstrap found local changes in managed files: ${conflicts.map((entry) => entry.target).join(', ')}. Re-run with force=true only after review.`);
@@ -412,7 +415,7 @@ export async function applyBootstrap({ distributionRoot = repositoryRoot, target
   if (existingLock.exists && digest(existingLock.content) !== digest(lockContent) && !force && !update) {
     throw new Error(`Bootstrap provenance lock ${LOCK_RELATIVE_PATH} differs; review the release change or use force=true.`);
   }
-  if (dryRun) return { ...plan, lock, lockPath, applied: false };
+  if (dryRun) return { ...plan, lock, lockPath, additionalChanges: additionalFiles.map(({ path }) => path), applied: false };
   const files = [];
   for (const entry of plan.entries) {
     if (entry.action === 'remove') {
@@ -435,20 +438,52 @@ export async function applyBootstrap({ distributionRoot = repositoryRoot, target
   }
   files.push({ path: IGNORE_RELATIVE_PATH, content: ignoreContent, expectedSha256: ignorePlan.targetSha256,
     expectedMode: ignorePlan.targetFileMode, mode: ignore.fileMode ?? 0o644 });
+  for (const file of additionalFiles) {
+    if (!['package.json', '.agentic-delivery/workspace.mjs', '.git/agentic-delivery-workspace-profile.json'].includes(file.path)
+      || files.some(existing => existing.path.toLowerCase() === file.path.toLowerCase())) {
+      throw new Error('Unsupported or overlapping optional workspace target.');
+    }
+    files.push(file);
+  }
   files.push({ path: LOCK_RELATIVE_PATH, content: lockContent, expectedSha256: existingLock.exists ? digest(existingLock.content) : null,
     expectedMode: existingLock.fileMode, mode: update && existingLock.exists ? existingLock.fileMode : 0o644 });
-  const transaction = await applyTransaction(plan.targetRoot, files, transactionIo);
+  const transaction = await applyTransaction(plan.targetRoot, files, io);
   return { ...plan, lock, lockPath, transaction, applied: true };
 }
 
 const transactionIo = { resolveFilePath, atomicWrite, syncDirectory, protectJournal };
 
+// Managed workspaces require an entirely clean worktree, including ignored
+// files. Keep their private rollback journal in the primary Git directory.
+async function transactionIoFor(targetRoot, managedWorkspace = false) {
+  const root = path.resolve(targetRoot);
+  const exists = async filename => {
+    try { return await lstat(filename); }
+    catch (error) { if (['ENOENT', 'ENOTDIR'].includes(error.code)) return null; throw error; }
+  };
+  const directory = path.join(root, '.git');
+  const info = await exists(directory);
+  const canonical = info?.isDirectory() && info.uid === process.getuid()
+    && !(info.mode & 0o022) && await realpath(directory) === directory;
+  const metadataJournal = canonical ? await exists(path.join(root, GIT_JOURNAL)) : null;
+  const legacyJournal = await exists(path.join(root, JOURNAL_PATH));
+  if ((managedWorkspace && !canonical) || (metadataJournal && legacyJournal) || (managedWorkspace && legacyJournal)) {
+    throw new Error('Managed workspace requires a canonical primary Git directory without a legacy journal. Preserve and explicitly roll back the legacy installation first.');
+  }
+  if (!managedWorkspace && !metadataJournal) return transactionIo;
+  return { ...transactionIo, journalPath: GIT_JOURNAL, protectJournal: async () => {
+    const current = await lstat(directory);
+    if (!current.isDirectory() || current.uid !== process.getuid() || (current.mode & 0o022)
+      || await realpath(directory) !== directory) throw new Error('Private Git journal boundary changed.');
+  } };
+}
+
 export async function rollbackBootstrap({ targetRoot = process.cwd() } = {}) {
-  return restoreTransaction(path.resolve(targetRoot), { recovery: false }, transactionIo);
+  return restoreTransaction(path.resolve(targetRoot), { recovery: false }, await transactionIoFor(targetRoot));
 }
 
 export async function recoverBootstrap({ targetRoot = process.cwd() } = {}) {
-  return restoreTransaction(path.resolve(targetRoot), { recovery: true }, transactionIo);
+  return restoreTransaction(path.resolve(targetRoot), { recovery: true }, await transactionIoFor(targetRoot));
 }
 
 export async function checkBootstrap(root = repositoryRoot) {

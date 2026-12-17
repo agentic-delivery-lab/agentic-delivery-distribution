@@ -10,14 +10,14 @@ const same = (a, b) => a.dev === b.dev && a.ino === b.ino && a.mode === b.mode
   && a.uid === b.uid && a.nlink === b.nlink && a.size === b.size
   && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
 
-export async function observeConsumerToolFile(filename) {
+async function observeFile(filename, maxBytes) {
   if (typeof filename !== 'string' || !path.isAbsolute(filename) || path.resolve(filename) !== filename) {
     throw new Error('Consumer tool path must be absolute and canonical.');
   }
   if (process.platform !== 'linux' || typeof process.getuid !== 'function') fail();
   if (await realpath(filename) !== filename) throw new Error('Consumer tool path must be canonical without symbolic links.');
   const before = await lstat(filename, { bigint: true });
-  if (!before.isFile() || before.nlink !== 1n || before.size <= 0n || before.size > BigInt(MAX_BYTES)
+  if (!before.isFile() || before.nlink !== 1n || before.size <= 0n || before.size > BigInt(maxBytes)
     || (before.mode & 0o022n) !== 0n || (before.mode & 0o111n) === 0n
     || ![0n, BigInt(process.getuid())].includes(before.uid)) fail();
   await access(filename, constants.X_OK);
@@ -38,6 +38,16 @@ export async function observeConsumerToolFile(filename) {
     return { path: filename, sha256: hash.digest('hex'), size: offset,
       mode: Number(before.mode & 0o7777n), ownerUid: Number(before.uid) };
   } finally { await handle.close(); }
+}
+
+/** Observe an executable without running it. */
+export async function observeConsumerToolFile(filename) {
+  return observeFile(filename, MAX_BYTES);
+}
+
+// Current stock Node distributions can exceed the ordinary tool bound.
+export async function observeConsumerNodeFile(filename) {
+  return observeFile(filename, 256 * 1024 * 1024);
 }
 
 /** Observe a closed three-tool set; this is not toolchain admission. */

@@ -39,7 +39,8 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: agentic-delivery-lab/agentic-delivery
-          ref: 68ba4c69ced4a659f0e6af54052200642d376456
+          # Includes the separately bound managed-workspace source.
+          ref: f61fac47a4447cc18d944a1dfb3c27088c4da3fa
           path: .native-validation/controller-record
           fetch-depth: 0
           persist-credentials: false

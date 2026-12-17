@@ -4,6 +4,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { createHash } from 'node:crypto';
+import { validateWorkspaceSourceManifest, WORKSPACE_SOURCE } from './managed-workspace-profile.mjs';
 import { sourceGit, sourceTreeEntries, sourceToolEnvironment, verifyNativeGitSource, verifyNativeDistributionRelease, verifySourceCheckout } from './bootstrap-native-sources.mjs';
 import { workflowProjectionErrors } from './bootstrap-workflow-contract.mjs';
 
@@ -87,6 +89,8 @@ async function validateSources({ distributionRoot, sourceRoots }, requireNativeD
     const bundle = document(data, 'manifests/workflow-bundle.json');
     const lock = document(data, 'manifests/sources.lock.json');
     const capabilities = document(data, 'manifests/capabilities.lock.json');
+    const workspace = validateWorkspaceSourceManifest(document(data, 'manifests/managed-workspace-source.json'),
+      bundle, document(data, 'manifests/sources.lock.json'), capabilities);
     const text = (relative) => {
       const value = data.find((item) => item.relative === relative);
       if (!value) throw new Error(`Missing immutable workflow projection: ${relative}`);
@@ -101,6 +105,7 @@ async function validateSources({ distributionRoot, sourceRoots }, requireNativeD
       ['architecture', sourceRoots.architectureRoot, 'agentic-delivery-lab/agentic-delivery-architecture', 1380894616, bundle.architecture?.commit],
       ['primitives', sourceRoots.primitivesRoot, 'agentic-delivery-lab/agentic-delivery-agent-customizations', 1380894656, capabilities.sourceCommit],
       ['distribution-workflow', sourceRoots.controlPlaneRoot, CONTROL_PLANE, 1358455028, bundle.workflowSource?.commit],
+      ['distribution-workspace', sourceRoots.controlPlaneRoot, CONTROL_PLANE, 1358455028, WORKSPACE_SOURCE.commit],
       ['source-validation', sourceRoots.validationToolRoot, CONTROL_PLANE, 1358455028, VALIDATION_SOURCE_COMMIT],
     ];
     const sources = [];
@@ -111,6 +116,13 @@ async function validateSources({ distributionRoot, sourceRoots }, requireNativeD
         throw new Error(`Source lock does not bind the supported ${id} role.`);
       }
       sources.push(await verifyNativeGitSource({ root, repository, repositoryId, commit: sourceCommit }));
+    }
+    for (const [source, root] of [[workspace.controlPlane, sourceRoots.controlPlaneRoot],
+      [workspace.guard, sourceRoots.primitivesRoot]]) {
+      for (const [file, expected] of Object.entries(source.files)) {
+        const bytes = await sourceGit(root, 'cat-file', 'blob', `${source.commit}:${file}`);
+        if (createHash('sha256').update(bytes).digest('hex') !== expected) throw new Error('Managed workspace source digest differs.');
+      }
     }
     // Execute only the accepted canonical tool checkout. The lockfile and all
     // tracked code/data must match; installation of its dependencies is explicit.
@@ -138,7 +150,7 @@ async function validateSources({ distributionRoot, sourceRoots }, requireNativeD
     const architecture = JSON.parse((await sourceGit(sourceRoots.architectureRoot, 'show', `${bundle.architecture.commit}:architecture/generated/architecture-release.json`)).toString());
     const primitives = JSON.parse((await sourceGit(sourceRoots.primitivesRoot, 'show', `${capabilities.sourceCommit}:manifests/primitive-release.json`)).toString());
     return { data, graph, proof: { distribution, controllerRecord, sources },
-      releaseStatuses: [bundle.status, lock.status, capabilities.status, architecture.status, primitives.status,
+      releaseStatuses: [bundle.status, lock.status, capabilities.status, architecture.status, primitives.status, workspace.status,
         document(data, 'manifests/automation-projections.lock.json').status,
         result.pluginStatus] };
   } catch (error) {

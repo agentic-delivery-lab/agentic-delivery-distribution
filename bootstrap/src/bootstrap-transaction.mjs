@@ -69,7 +69,7 @@ function validIdentity(value) {
 
 export async function transactionState(root, io) {
   if (process.platform !== 'linux') throw new Error('Bootstrap transaction recovery requires the local Linux profile.');
-  const stored = await snapshot(root, JOURNAL_PATH, io);
+  const stored = await snapshot(root, io.journalPath ?? JOURNAL_PATH, io);
   if (stored === null) {
     // A crash before publication may leave an unverified staging file. Never
     // treat it as an empty transaction or remove an unrelated owner's data.
@@ -129,12 +129,12 @@ export async function transactionState(root, io) {
     if (!entry || Object.keys(entry).sort().join() !== 'after,before,path') throw new Error('Invalid bootstrap recovery journal entry.');
     await io.resolveFilePath(root, entry.path, 'journal target path');
     const key = entry.path.toLowerCase();
-    if (key === JOURNAL_PATH || paths.some((prior) => prior === key || prior.startsWith(`${key}/`) || key.startsWith(`${prior}/`))
+    if (key === (io.journalPath ?? JOURNAL_PATH) || paths.some((prior) => prior === key || prior.startsWith(`${key}/`) || key.startsWith(`${prior}/`))
       || !validSnapshot(entry.before) || !validSnapshot(entry.after) || same(entry.before, entry.after)) throw new Error('Invalid bootstrap recovery journal entry.');
     paths.push(key);
   }
   const parents = new Set();
-  for (const relative of [...paths, JOURNAL_PATH]) {
+  for (const relative of [...paths, io.journalPath ?? JOURNAL_PATH]) {
     for (let directory = path.posix.dirname(relative); directory !== '.'; directory = path.posix.dirname(directory)) parents.add(directory);
   }
   const directories = new Set();
@@ -218,8 +218,8 @@ export async function withPrivateIgnoreCheck(root, bytes, check) {
   }
 }
 
-async function recoverPrivateStages(root, data) {
-  const live = await lstat(path.join(root, JOURNAL_PATH), { bigint: true }).catch((error) => {
+async function recoverPrivateStages(root, data, io) {
+  const live = await lstat(path.join(root, io.journalPath ?? JOURNAL_PATH), { bigint: true }).catch((error) => {
     if (error.code === 'ENOENT') return null;
     throw error;
   });
@@ -288,7 +288,7 @@ async function save(root, payload, io) {
   const bytes = Buffer.from(`${JSON.stringify({ schemaVersion: 2, payload, sha256: hash(JSON.stringify(payload)) })}\n`);
   const prefix = payload[VALID_BYTES] ?? 0;
   if (prefix + bytes.length > MAX_JOURNAL_BYTES) throw new Error('Bootstrap transaction exceeds the supported journal size bound.');
-  const filename = await io.resolveFilePath(root, JOURNAL_PATH, 'journal append');
+  const filename = await io.resolveFilePath(root, io.journalPath ?? JOURNAL_PATH, 'journal append');
   if (prefix === 0 && (payload[OBSERVED_BYTES] ?? 0) === 0) {
     await io.protectJournal(root);
     // Publish the first complete, synced record atomically. Opening the live
@@ -308,7 +308,7 @@ async function save(root, payload, io) {
       await rm(staged, { force: true });
       await rmdir(directory);
     }
-    await io.syncDirectory(root);
+    await io.syncDirectory(path.dirname(filename));
   } else {
     const handle = await open(filename, constants.O_APPEND | constants.O_WRONLY | constants.O_NOFOLLOW);
     try {
@@ -318,7 +318,7 @@ async function save(root, payload, io) {
       await handle.writeFile(bytes);
       await handle.sync();
     } finally { await handle.close(); }
-    await io.syncDirectory(root);
+    await io.syncDirectory(path.dirname(filename));
   }
   payload[VALID_BYTES] = payload[OBSERVED_BYTES] = prefix + bytes.length;
 }
@@ -351,14 +351,14 @@ async function ownedTemporary(root, record, io) {
 
 export async function restoreTransaction(root, { recovery = false } = {}, io) {
   const data = await transactionState(root, io);
-  if (recovery) await recoverPrivateStages(root, data);
+  if (recovery) await recoverPrivateStages(root, data, io);
   if (data === null) {
     if (recovery) return { restored: false };
     throw new Error('No bootstrap rollback journal exists.');
   }
   // A crash between linking and unlinking the initial staging name can
   // leave a second name for the validated journal. Remove only that same inode.
-  const journalInfo = await lstat(path.join(root, JOURNAL_PATH), { bigint: true });
+  const journalInfo = await lstat(path.join(root, io.journalPath ?? JOURNAL_PATH), { bigint: true });
   for (const name of await readdir(root)) {
     if (!/^\.agentic-delivery-bootstrap-transaction\.json\.initial-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(name)) continue;
     const candidate = path.join(root, name);
@@ -420,7 +420,7 @@ export async function restoreTransaction(root, { recovery = false } = {}, io) {
   }
   // Restore the exact preceding committed journal, or remove the first one,
   // only after all file restoration and directory cleanup have settled.
-  const journal = await io.resolveFilePath(root, JOURNAL_PATH, 'recovery journal');
+  const journal = await io.resolveFilePath(root, io.journalPath ?? JOURNAL_PATH, 'recovery journal');
   if (data.priorJournalBytes > 0) {
     const handle = await open(journal, constants.O_WRONLY | constants.O_NOFOLLOW);
     try {
@@ -429,7 +429,7 @@ export async function restoreTransaction(root, { recovery = false } = {}, io) {
       await handle.sync();
     } finally { await handle.close(); }
   } else await rm(journal);
-  await io.syncDirectory(root);
+  await io.syncDirectory(path.dirname(journal));
   return { restored: true, files: data.entries.map((entry) => entry.path) };
 }
 
@@ -449,7 +449,7 @@ export async function applyTransaction(root, files, io) {
   if (entries.length === 0) return { changed: false };
   if (entries.length > 1024) throw new Error('Bootstrap transaction exceeds the supported target count.');
   const missing = new Set();
-  for (const relative of [...entries.map((entry) => entry.path), JOURNAL_PATH]) {
+  for (const relative of [...entries.map((entry) => entry.path), io.journalPath ?? JOURNAL_PATH]) {
     for (let directory = path.posix.dirname(relative); directory !== '.'; directory = path.posix.dirname(directory)) {
       await io.resolveFilePath(root, `${directory}/.boundary-check`, 'transaction directory');
       try { await lstat(path.join(root, directory)); }
@@ -498,5 +498,5 @@ export async function applyTransaction(root, files, io) {
     catch (recoveryError) { throw new AggregateError([error, recoveryError], 'Bootstrap failed; durable journal retained, explicit recovery required.'); }
     throw error;
   }
-  return { changed: true, journal: JOURNAL_PATH };
+  return { changed: true, journal: io.journalPath ?? JOURNAL_PATH };
 }

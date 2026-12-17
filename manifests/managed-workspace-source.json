@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "status": "released",
+  "bundleVersion": "0.1.1",
+  "controlPlane": {
+    "repository": "agentic-delivery-lab/agentic-delivery",
+    "repositoryId": 1358455028,
+    "commit": "f61fac47a4447cc18d944a1dfb3c27088c4da3fa",
+    "files": {
+      "scripts/managed-workspace.py": "455cb3e9273f00145c6cf30427cd8337caa09be9c110b93d9c0578f1559529d4",
+      "scripts/validate-branch-name.mjs": "ad70451f8065ee0c7a4ed678ef9c4bd260ca8baedb18be80fec093b9a323bf07",
+      "scripts/start-issue-branch.mjs": "d104b6c7a898a75620166717c1c63fe2292c88f77ac9d2c5001276d7385c16c1",
+      "scripts/validate-source-issue.mjs": "c4db3f614fe032401efd470f8f1c8098fec39552810964e5d3f8b3a399d741ad"
+    }
+  },
+  "guard": {
+    "repository": "agentic-delivery-lab/agentic-delivery-agent-customizations",
+    "repositoryId": 1380894656,
+    "commit": "4ead1fea75312cf96ee0e6bf4eb70df0530ad059",
+    "files": {
+      "validators/workspace-lifecycle/workspace_guard.py": "53b67aa620bfde5166db61eb8e2876b171abe7071f6ad05c762b58b6587df06a"
+    }
+  }
+}

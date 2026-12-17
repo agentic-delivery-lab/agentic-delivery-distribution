@@ -42,6 +42,14 @@
       "repositoryId": 1358455028
     },
     {
+      "id": "distribution-workspace",
+      "kind": "git",
+      "repository": "agentic-delivery-lab/agentic-delivery",
+      "repositoryId": 1358455028,
+      "commit": "f61fac47a4447cc18d944a1dfb3c27088c4da3fa",
+      "verified": true
+    },
+    {
       "id": "source-validation",
       "kind": "git",
       "repository": "agentic-delivery-lab/agentic-delivery",

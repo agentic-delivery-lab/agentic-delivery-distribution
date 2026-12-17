@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, readFile, realpath, rm, unlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
+import { pathToFileURL } from 'node:url';
 import { applyBootstrap as applyProjection, rollbackBootstrap } from '../../bootstrap/src/bootstrap-projection.mjs';
 import { applyBootstrap } from '../../bootstrap/src/bootstrap.mjs';
 import { planManagedWorkspace, PROFILE_PATH, WORKSPACE_SOURCE } from '../../bootstrap/src/managed-workspace-profile.mjs';
@@ -54,6 +55,83 @@ test('optional workspace files and exact package bytes roll back with bootstrap'
   for (const file of [PROFILE_PATH, launcherPath]) await assert.rejects(lstat(path.join(consumer, file)), { code: 'ENOENT' });
   await assert.rejects(lstat(path.join(consumer, '.git/.agentic-delivery-bootstrap-transaction.json')), { code: 'ENOENT' });
 });
+
+async function interruptWorkspaceTransaction({ fixture, operation, options, event, env }) {
+  const moduleUrl = pathToFileURL(path.join(root, 'bootstrap/src/bootstrap-projection.mjs')).href;
+  const child = spawn(process.execPath, ['--import', path.join(root, 'tests/fixtures', fixture), '--input-type=module', '-e',
+    `const b = await import(${JSON.stringify(moduleUrl)}); const options = ${JSON.stringify(options)};
+      for (const file of options.additionalFiles ?? []) file.content = Buffer.from(file.content.data);
+      await b[${JSON.stringify(operation)}](options);`],
+  { env: { ...process.env, ...env }, stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
+  let diagnostics = '';
+  child.stderr.on('data', data => { diagnostics = (diagnostics + data).slice(-4096); });
+  const exited = new Promise(resolve => child.once('exit', (code, signal) => resolve({ code, signal })));
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => finish(new Error('Interruption boundary timed out.')), 8000);
+      function finish(error) {
+        clearTimeout(timer); child.off('message', message); child.off('exit', ended); child.off('error', failed);
+        if (error) reject(error); else resolve();
+      }
+      const message = value => { if (value?.event === event) finish(); };
+      const ended = () => finish(new Error(`Child ended before boundary: ${diagnostics}`));
+      const failed = error => finish(error);
+      child.on('message', message); child.once('exit', ended); child.once('error', failed);
+    });
+    assert.equal(child.kill('SIGKILL'), true);
+    assert.equal((await exited).signal, 'SIGKILL');
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    if (child.pid !== undefined) await exited;
+  }
+}
+
+for (const boundary of ['before-link', 'after-link', 'update-append']) {
+  test(`private Git journal recovers interruption at ${boundary}`, { timeout: 20_000 }, async (t) => {
+    const scratch = await mkdtemp(path.join(os.tmpdir(), 'adl-private-journal-'));
+    t.after(() => rm(scratch, { recursive: true, force: true }));
+    const bundle = path.join(scratch, 'bundle'), consumer = path.join(scratch, 'consumer');
+    await copySyntheticBundle(root, bundle);
+    await mkdir(consumer);
+    await exec('git', ['init', '-q', '-b', 'main', consumer]);
+    const original = Buffer.from('original consumer bytes\n');
+    await writeFile(path.join(consumer, 'AGENTS.md'), original);
+    const options = { distributionRoot: bundle, targetRoot: consumer, managedWorkspace: true, force: true,
+      additionalFiles: [{ path: PROFILE_PATH, content: Buffer.from('private profile'), expectedSha256: null, expectedMode: null, mode: 0o600 }] };
+    const journal = path.join(consumer, '.git/.agentic-delivery-bootstrap-transaction.json');
+    let priorJournal;
+    if (boundary === 'update-append') {
+      await applyProjection(options);
+      priorJournal = await readFile(journal);
+      const manifestFile = path.join(bundle, 'manifests/workflow-bundle.json');
+      const manifest = JSON.parse(await readFile(manifestFile));
+      manifest.bundleVersion = '0.1.1-test-update';
+      await writeFile(manifestFile, JSON.stringify(manifest));
+      const agents = manifest.files.find(file => file.target === 'AGENTS.md');
+      await writeFile(path.join(bundle, agents.source), 'updated source');
+      await interruptWorkspaceTransaction({ fixture: 'bootstrap-pause-during-journal-append.mjs',
+        operation: 'applyBootstrap', options: { distributionRoot: bundle, targetRoot: consumer, managedWorkspace: true, update: true },
+        event: 'journal-append-partial', env: { BOOTSTRAP_TEST_JOURNAL_TARGET: journal } });
+    } else {
+      await interruptWorkspaceTransaction({ fixture: 'bootstrap-pause-after-journal-link.mjs',
+        operation: 'applyBootstrap', options, event: boundary === 'before-link' ? 'initial-journal-staged' : 'initial-journal-linked',
+        env: { BOOTSTRAP_TEST_JOURNAL_TARGET: journal, BOOTSTRAP_TEST_JOURNAL_BEFORE_LINK: boundary === 'before-link' ? '1' : '0',
+          TMPDIR: scratch } });
+    }
+    assert.equal((await exec('git', ['-C', consumer, 'ls-files', '--cached', '--others', '--exclude-standard', '--', '.git'])).stdout, '');
+    await assert.rejects(applyProjection(options));
+    const { recoverBootstrap } = await import('../../bootstrap/src/bootstrap-projection.mjs');
+    await recoverBootstrap({ targetRoot: consumer });
+    if (boundary === 'update-append') {
+      assert.deepEqual(await readFile(journal), priorJournal);
+      assert.deepEqual(await readFile(path.join(consumer, PROFILE_PATH)), Buffer.from('private profile'));
+      await rollbackBootstrap({ targetRoot: consumer });
+    }
+    assert.deepEqual(await readFile(path.join(consumer, 'AGENTS.md')), original);
+    await assert.rejects(lstat(journal), { code: 'ENOENT' });
+    await assert.rejects(lstat(path.join(consumer, PROFILE_PATH)), { code: 'ENOENT' });
+  });
+}
 
 // This opt-in test uses real GitHub read access and disposable Git checkouts.
 // It never writes to GitHub or changes a production consumer.
